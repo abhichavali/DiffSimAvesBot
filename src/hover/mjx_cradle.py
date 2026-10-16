@@ -62,7 +62,9 @@ class Cradle:
     def run(self, ar, theta, att, n_cradle: int, n_avg: int, n_max: int, v=None):
         """One cradle run (traceable): theta (1 + 8K), att (wxyz), ``v`` (3, traced; None = hover): a MOVING cradle,
         hover.launch.release(v=...): the free joints start at linear velocity v and the cradle error is
-        strobe - [v t, 0, v, 0]. Returns (mean cradle wrench (6), final carry, com_ref, q_ref, phi)."""
+        strobe - [v t, 0, v, 0]. Returns (mean cradle wrench (6), final carry, com_ref, q_ref, phi, crank stats (3) =
+        [mean net crank power, mean motoring power (sum over cranks of max(0, force x velocity)) [W], peak |crank force|]
+        over the same last ``n_avg`` wingbeats)."""
         S = self.fl.static
         kp, kd, ki, kr, krd, kri = self.gains
         af, dt = S.af, S.dt
@@ -99,7 +101,7 @@ class Cradle:
             return jnp.concatenate([com - com0, att_e, vcom, w_world])
 
         def step(carry, k):
-            c, buf, tot, iE, acc = carry
+            c, buf, tot, iE, acc, cs = carry
             # carry[1] is still the unmodified buffer below (functional update), so an inactive step restores it
             dx = c.dx
             active = k < total
@@ -132,18 +134,23 @@ class Cradle:
             dx2, (qf, st) = rollout.physics_step(ar.mx, dx, ctrl, ar.pitch, aero)
             nc = F.Carry(dx2, st, qf, (c.i + 1) % S.substep, c.e + w * dt - gear * (dx2.qpos[cq] - q_c))
             nc = nc._replace(dx=F.unwind(S, nc.dx))
-            acc_n = acc + jnp.where(k >= acc_from, jnp.concatenate([Fc, Tc]), 0.0)
-            new = (nc, buf, tot, iE_n, acc_n)
+            rec = k >= acc_from
+            acc_n = acc + jnp.where(rec, jnp.concatenate([Fc, Tc]), 0.0)
+            f_c, pm = dx2.actuator_force[crank], dx2.actuator_force[crank] * dx2.actuator_velocity[crank]
+            cs_n = jnp.where(rec, jnp.stack([cs[0] + pm.sum(), cs[1] + jnp.maximum(pm, 0.0).sum(),
+                                             jnp.maximum(cs[2], jnp.abs(f_c).max())]), cs)
+            new = (nc, buf, tot, iE_n, acc_n, cs_n)
             out = jax.tree_util.tree_map(lambda x, y: jnp.where(active, x, y), new, carry)
             return rollout.match_dtypes(out, carry), None
 
         z = lambda *sh: jnp.zeros(sh, ft)
-        carry0 = (c._replace(dx=dx), z(n_max, 12), z(12), z(6), z(6))
-        (c, _, _, _, acc), _ = jax.lax.scan(step, carry0, jnp.arange(n_cradle * n_max))
+        carry0 = (c._replace(dx=dx), z(n_max, 12), z(12), z(6), z(6), z(3))
+        (c, _, _, _, acc, cs), _ = jax.lax.scan(step, carry0, jnp.arange(n_cradle * n_max))
         dx = F.forward(ar, c.dx.replace(xfrc_applied=jnp.zeros_like(c.dx.xfrc_applied)))
         wrench = acc / (n_avg * n).astype(ft)
         phi = jnp.mod(total.astype(ft) * (w_f * dt), TWO_PI)
-        return wrench, c._replace(dx=dx), dx.subtree_com[0], dx.xquat[af], phi
+        stats = jnp.stack([cs[0] / (n_avg * n).astype(ft), cs[1] / (n_avg * n).astype(ft), cs[2]])
+        return wrench, c._replace(dx=dx), dx.subtree_com[0], dx.xquat[af], phi, stats
 
     def wrenches(self, thetas, atts, *, n_cradle=16, n_avg=8, chunk=None, vels=None):
         """Mean cradle wrench per candidate (B, 6): hover.trim.cradle_wrench for every (theta, attitude);
@@ -167,7 +174,7 @@ class Cradle:
         S = self.fl.static
 
         def one(ar, th, q, v):
-            w, c, com, qe, _ = self.run(ar, th, q, n_cradle, n_avg, n_max, v)
+            w, c, com, qe, _, _ = self.run(ar, th, q, n_cradle, n_avg, n_max, v)
             dx = c.dx
             w_world = dx.xmat[S.af] @ dx.qvel[S.vadr + 3:S.vadr + 6]
             vcom = dx.qvel[S.vadr:S.vadr + 3] + jnp.cross(w_world, com - dx.qpos[S.qadr:S.qadr + 3])
