@@ -11,15 +11,19 @@ body with the flapping mechanism onboard.
 Positions are absolute in `<worldbody>`; the airframe root sits at the origin
 with identity orientation, so reparenting is a pure move — no geometry shifts.
 
-The helpers are pure string->string XML surgery (ElementTree only); only the
-__main__ self-check imports MuJoCo.
+The helpers are string->string XML surgery (ElementTree). Only `add_visual_bird`
+(it renders the feather texture once) and the __main__ self-check import MuJoCo.
 """
 
 from __future__ import annotations
 
 import os
+import tempfile
 import xml.etree.ElementTree as ET
+import zlib
 from pathlib import Path
+
+import numpy as np
 
 AIRFRAME_BODY = "airframe"
 AIRFRAME_FREEJOINT = "airframe_freejoint"
@@ -323,20 +327,75 @@ BIRD_ASSETS_DIR = os.environ.get("BIRD_ASSETS_DIR") or (
 # ── skin TUNABLES (start = the TP values; retune for this rig from stills) ──
 BODY_SCALE = 0.0058          # body/head/tail base mesh scale
 BODY_WIDEN = 1.55            # extra lateral scale on the BODY so it wraps the struts
-WING_SCALE = 0.0085          # rufous wing mesh scale
 BODY_ALPHA = 0.20            # torso opacity (lower = more see-through to the joint)
 TORSO_POS = (0.05, 0.0, 0.255)
 TORSO_QUAT = (0.69412, 0.69412, 0.13492, -0.13492)
-WING_QUAT_L = (0.5, 0.5, -0.5, 0.5)
-WING_QUAT_R = (-0.5, 0.5, 0.5, 0.5)
-WING_RAISE = -0.118          # world-z offset of the wing root (see _wing_pos)
-WING_OUT = 0.0
-WING_FWD = 0.0
+WING_QUAT_L = (0.5, 0.5, -0.5, 0.5)   # rufous L wing -> wing body axes (z span, y chord, x normal)
+SKIN_CACHE = Path(tempfile.gettempdir()) / "avesbot_bird_skin"
 
 
-def _wing_pos(side: str) -> str:
-    raise_local = -WING_RAISE if side == "L" else WING_RAISE
-    return f"{WING_FWD} {raise_local} {WING_OUT}"
+def _feather_texture(assets_dir: str) -> Path:
+    """A top view of the rufous L wing, cropped to its planform box (root at the bottom, leading edge left)
+    and filled out to the box corners with the nearest feather colour. Rendered once per assets folder."""
+    src = Path(assets_dir) / "rufous_lw_fd.obj"
+    png = SKIN_CACHE / f"wing_feather_{src.stat().st_mtime_ns}.png"
+    if png.exists():
+        return png
+    import mujoco
+    from PIL import Image
+    from scipy import ndimage
+
+    m = mujoco.MjModel.from_xml_string(f"""<mujoco>
+      <visual><headlight ambient="1 1 1" diffuse="0 0 0" specular="0 0 0"/><global offwidth="1200" offheight="4000"/></visual>
+      <asset><texture name="t" type="2d" file="{assets_dir}/rufous_diffuse.png"/><material name="m" texture="t"/>
+        <mesh name="w" file="{src}"/></asset>
+      <worldbody><geom type="mesh" mesh="w" material="m" quat="{' '.join(map(str, WING_QUAT_L))}"/></worldbody></mujoco>""")
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    mid = m.geom_dataid[0]
+    v = m.mesh_vert[m.mesh_vertadr[mid]:m.mesh_vertadr[mid] + m.mesh_vertnum[mid]] @ d.geom_xmat[0].reshape(3, 3).T + d.geom_xpos[0]
+    lo, hi = v.min(0), v.max(0)
+    width = 600
+    height = round(width * (hi[2] - lo[2]) / (hi[1] - lo[1]))
+    m.vis.global_.orthographic, m.vis.global_.fovy = 1, hi[2] - lo[2]    # orthographic: fovy is the image height
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = [0, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]
+    cam.distance, cam.azimuth, cam.elevation, cam.orthographic = 10 * (hi[2] - lo[2]), 180, 0, 1
+    with mujoco.Renderer(m, height, width) as r:
+        r.update_scene(d, cam)
+        rgb = r.render().copy()
+        r.enable_segmentation_rendering()
+        r.update_scene(d, cam)
+        wing = r.render()[:, :, 0] >= 0
+    # Outside the silhouette: the nearest feather colour, blurred so the fill has no streaks.
+    near = ndimage.distance_transform_edt(~wing, return_distances=False, return_indices=True)
+    fill = ndimage.gaussian_filter(rgb[near[0], near[1]].astype(float), sigma=(25, 25, 0))
+    SKIN_CACHE.mkdir(exist_ok=True)
+    Image.fromarray(np.where(wing[..., None], rgb, fill).astype(np.uint8)).save(png)
+    return png
+
+
+def _feathered_wing(root: ET.Element, wing_geom: ET.Element, assets_dir: str) -> tuple[Path, Path]:
+    """(obj, png): the simulated wing mesh of ``wing_geom`` with texture coordinates that stretch the feather
+    image over its planform box, so the drawn wing has the simulated wing's outline exactly."""
+    from morphology.geometry import quat_rotate
+    from morphology.wing_geometry import _read_stl_triangles
+
+    mesh = next(e for e in root.find("asset").findall("mesh") if e.get("name", Path(e.get("file")).stem) == wing_geom.get("mesh"))
+    stl = Path(root.find("compiler").get("meshdir", "")) / mesh.get("file")
+    tri = _read_stl_triangles(stl).reshape(-1, 3)
+    quat = np.array([float(x) for x in wing_geom.get("quat").split()])
+    body = quat_rotate(quat, tri.T).T + [float(x) for x in wing_geom.get("pos").split()]   # L wing body: z span, y chord
+    lo, hi = body.min(0), body.max(0)
+    uv = (body[:, 1:] - lo[1:]) / (hi[1:] - lo[1:])
+    SKIN_CACHE.mkdir(exist_ok=True)
+    key = zlib.crc32(f"{stl} {stl.stat().st_mtime_ns} {wing_geom.get('pos')} {wing_geom.get('quat')}".encode())
+    obj = SKIN_CACHE / f"wing_{key:08x}.obj"
+    with obj.open("w") as f:
+        f.writelines(f"v {x} {y} {z}\n" for x, y, z in tri)
+        f.writelines(f"vt {u} {w}\n" for u, w in uv)
+        f.writelines(f"f {i}/{i} {i + 1}/{i + 1} {i + 2}/{i + 2}\n" for i in range(1, len(tri) + 1, 3))
+    return obj, _feather_texture(assets_dir)
 
 
 def add_visual_bird(xml: str, *, assets_dir: str | None = BIRD_ASSETS_DIR) -> str:
@@ -344,8 +403,12 @@ def add_visual_bird(xml: str, *, assets_dir: str | None = BIRD_ASSETS_DIR) -> st
 
     A static, semi-transparent torso (body/head/tail) is parented to the
     ``airframe`` body so it flies with the mechanism while the joint shows
-    through; each flapping ``wing.stl`` geom is swapped for the real L/R wing
-    mesh. Must run AFTER to_airframe. Meshes are referenced by absolute path.
+    through. Each wing keeps the simulated mesh and gets the rufous feathers as a
+    texture, so the drawn wing has the simulated span and chord (the rufous wing
+    mesh itself is 363 x 118 mm at its old scale; the simulated wings are
+    231-280 mm long). The skin adds no mass: the wing's own geom stays, hidden,
+    and carries the inertia. Must run AFTER to_airframe. Meshes are referenced by
+    absolute path.
     """
     if assets_dir is None:
         raise ValueError("no bird skin meshes: set BIRD_ASSETS_DIR or pass --bird-assets")
@@ -353,22 +416,17 @@ def add_visual_bird(xml: str, *, assets_dir: str | None = BIRD_ASSETS_DIR) -> st
     asset = root.find("asset")
     s_body = f"{BODY_SCALE} {BODY_SCALE} {BODY_SCALE * BODY_WIDEN}"
     s_ht = f"{BODY_SCALE} {BODY_SCALE} {BODY_SCALE}"
-    s_w = f"{WING_SCALE} {WING_SCALE} {WING_SCALE}"
     ET.SubElement(asset, "texture", name="rufous_tex", type="2d",
                   file=f"{assets_dir}/rufous_diffuse.png")
     for name, fname, scale in (
         ("bird_body", "rufous_body.obj", s_body),
         ("bird_head", "rufous_head.obj", s_ht),
         ("bird_tail", "rufous_tail.obj", s_ht),
-        ("bird_wing", "rufous_lw_fd.obj", s_w),   # left, feathers-down (pre-generated)
-        ("bird_wing_r", "rufous_rw_c.obj", s_w),  # right, canonicalized (pre-generated)
     ):
         ET.SubElement(asset, "mesh", name=name, file=f"{assets_dir}/{fname}", scale=scale)
     ET.SubElement(asset, "material", name="bird_body_mat", texture="rufous_tex",
                   rgba=f"1 1 1 {BODY_ALPHA}", specular="0.2", shininess="0.3")
     ET.SubElement(asset, "material", name="bird_mat", texture="rufous_tex",
-                  rgba="1 1 1 1", specular="0.2", shininess="0.3")
-    ET.SubElement(asset, "material", name="bird_wing_mat", texture="rufous_tex",
                   rgba="1 1 1 1", specular="0.2", shininess="0.3")
 
     airframe = next((b for b in root.iter("body") if b.get("name") == AIRFRAME_BODY), None)
@@ -389,17 +447,20 @@ def add_visual_bird(xml: str, *, assets_dir: str | None = BIRD_ASSETS_DIR) -> st
         ET.SubElement(torso, "geom", name=gname, type="mesh", mesh=mesh, material=mat,
                       contype="0", conaffinity="0", group="2")
 
-    # Swap the two placeholder wing.stl geoms (L then R in document order).
-    wing_geoms = [g for g in root.iter("geom") if g.get("mesh") == "wing"]
-    if len(wing_geoms) != 2:
-        raise ValueError(f"expected 2 wing.stl geoms, found {len(wing_geoms)}")
-    for g, side, quat, mesh in zip(
-        wing_geoms, ("L", "R"), (WING_QUAT_L, WING_QUAT_R), ("bird_wing", "bird_wing_r")
-    ):
-        g.set("mesh", mesh)
-        g.set("material", "bird_wing_mat")
-        g.set("pos", _wing_pos(side))
-        g.set("quat", " ".join(map(str, quat)))
+    # Feather the two wing.stl geoms (L then R in document order; R is the same mesh, turned over).
+    wings = [(b, g) for b in root.iter("body") for g in b.findall("geom") if g.get("mesh") == "wing"]
+    if len(wings) != 2:
+        raise ValueError(f"expected 2 wing.stl geoms, found {len(wings)}")
+    obj, png = _feathered_wing(root, wings[0][1], assets_dir)
+    ET.SubElement(asset, "texture", name="bird_wing_tex", type="2d", file=str(png))
+    ET.SubElement(asset, "material", name="bird_wing_mat", texture="bird_wing_tex",
+                  rgba="1 1 1 1", specular="0.2", shininess="0.3")
+    ET.SubElement(asset, "mesh", name="bird_wing", file=str(obj))
+    for body, g in wings:
+        ET.SubElement(body, "geom", name=f"{body.get('name')}_feathers", type="mesh", mesh="bird_wing", material="bird_wing_mat", pos=g.get("pos"), quat=g.get("quat"),
+                      mass="0", contype="0", conaffinity="0", group="2")
+        g.attrib.pop("material", None)
+        g.set("rgba", "0 0 0 0")
     return _tostr(root)
 
 
@@ -500,6 +561,21 @@ if __name__ == "__main__":
         m3 = mujoco.MjModel.from_xml_string(add_visual_bird(flying))
         assert mujoco.mj_name2id(m3, mujoco.mjtObj.mjOBJ_BODY, "visual_torso") >= 0
         assert mujoco.mj_name2id(m3, mujoco.mjtObj.mjOBJ_MATERIAL, "bird_body_mat") >= 0
-        print("  + visual bird skin loads")
+        # The skin must not change the wing: same mass and inertia, and feathers with the simulated outline.
+        def planform(model, g):
+            mid = model.geom_dataid[g]
+            v = model.mesh_vert[model.mesh_vertadr[mid]: model.mesh_vertadr[mid] + model.mesh_vertnum[mid]]
+            rot = np.zeros(9)
+            mujoco.mju_quat2Mat(rot, model.geom_quat[g])
+            pts = v @ rot.reshape(3, 3).T + model.geom_pos[g]
+            return np.r_[pts.min(axis=0), pts.max(axis=0)]
+        for side in "LR":
+            wb = m.body(f"{side}_wing").id
+            assert m3.body_mass[wb] == m.body_mass[wb] and (m3.body_inertia[wb] == m.body_inertia[wb]).all()
+            sim_wing = next(g for g in range(m.ngeom)
+                            if m.geom_bodyid[g] == wb and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH)
+            feathers = m3.geom(f"{side}_wing_feathers").id
+            assert np.abs(planform(m3, feathers) - planform(m, sim_wing)).max() < 1e-9, f"{side} feathers off the wing"
+        print("  + visual bird skin loads; feathered wings keep the simulated outline, mass and inertia")
     else:
         print(f"  (skin skipped: BIRD_ASSETS_DIR={BIRD_ASSETS_DIR!r} is not a folder)")

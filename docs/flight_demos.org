@@ -38,9 +38,14 @@ its motor, so the whole bird weighs 226 mN (~FLIGHT_WEIGHT_RANGE_N~ = 200-250 mN
 ~__main__~ self-check asserts it). The seed's bench lift at its own drive is 187-210 mN
 (~219 mN with the stroke plane leveled), below that weight.
 
-Scene helpers (pure XML surgery): ~shrink_pillar_visual~ (cosmetic),
+Scene helpers (XML surgery): ~shrink_pillar_visual~ (cosmetic),
 ~enable_wing_collision~, ~add_poles~, ~add_ceiling~, ~add_mocap_obstacle~,
-~add_visual_bird~. Lessons that each cost a broken demo:
+~add_visual_bird~. The skin draws a see-through torso, head and tail, and feathers the
+simulated wing mesh: it renders a top view of the rufous wing once (cached in the temp
+folder) and stretches it over the simulated planform, so the drawn wing has the simulated
+span and chord. Until 2026-11-28 it swapped in the rufous wing mesh at a fixed scale
+(363 x 118 mm against simulated wings of 231-280 mm x 74-86 mm), which also changed the
+wing body's inertia in skinned renders. Lessons that each cost a broken demo:
 - Collision and skin geoms must be massless. A default-density wing collider weighed
   ~26 g per wing and the mesh skin ~2.3 kg; both sank the bird.
 - Collision masks are asymmetric so a wing hits only the obstacle (wing
