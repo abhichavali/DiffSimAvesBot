@@ -55,6 +55,8 @@ CPU, Euler, 0.02 ms. Linux and macOS give the same flights.
 | cranks limited to 200 mNm, no pushes, 120 wingbeats | tilt max 0.2 deg, position max 4 mm, per-wingbeat peak median 186 mNm |
 | cranks limited to 200 mNm, pushes x0.25 and x1 | lost at wingbeats 43 and 41 |
 | limited to 300 / 400 / 600 mNm, pushes x1 | lost at 44 / tilt max 16.5 deg, final 7 mm / tilt max 15.1 deg, final 22 mm |
+| tethered trim at 0.02 / 0.01 / 0.005 ms | lift 22.17 / 22.15 / 22.13 g, peak 188.5 mNm and 63.21 W at all three |
+| `hover_arx.npz` flown at 0.01 / 0.015 / 0.025 ms, 120 wingbeats | all fly; pushed tilt max 13.8 / 14.1 / 14.6 deg, unpushed 1.7 / 0.8 / 1.2 deg |
 | sine-depth-only controller (`arx2s_r0.02`) limited to 200 mNm, no pushes | tilt max 0.6 deg, torque never above 189 mNm; loses the full pushes at any limit |
 
 ## How to reproduce
@@ -67,9 +69,11 @@ PYTHONPATH=src uv run python opt/verify_hover.py --tg $D/shoulder.tg --control $
 `opt/mini/flychk.py` reads its controller by file name from a run dir (copy `hover_arx.npz` there).
 
 ## Not done
-- No GPU co-design (`opt/codesign_flight.py`), no learned gain, no forward flight at this size. A static-gain run of
-  `opt/learn_harmonic_policy.py` from a memoryless LQR was started and not finished; a static gain on 12 states has
-  no memory either.
+- No GPU co-design (`opt/codesign_flight.py`) and no forward flight at this size.
+- No learned gain. `opt/learn_harmonic_policy.py` (static gain on the 12 states, from the sine-only memoryless LQR,
+  `--dt-ms 0.02 --schedule 16:30`, one RTX 5090, about 3.5 min per step) was stopped after 17 steps: 13 of 16
+  training flights survived 16 wingbeats, but at step 10 none of the 32 validation flights survived 40 (the starting
+  gain: 3). A static gain has no memory either; the trainer would need the stacked state.
 - The motor model is the 0.70 m bird's (bearing damping 0.001 N m s/rad, armature 1e-4 kg m^2, 2.5 g per crank
   unit). Both dominate at this size: the 63 W and the control problem are consequences of it. A motor model for the
   planned actuators would change both.
