@@ -90,7 +90,7 @@ def test_mjx_flight_matches_cpu_in_x64():
     model present (hover.sensors), also a noise-free LQG through the sensor pipeline."""
     lqr_sensor = ROOT / "designs" / "hummer" / "free-hover" / "lqr.npz"
     r = subprocess.run([sys.executable, "-c", SCRIPT, str(lqr_sensor)], capture_output=True, text=True,
-                       cwd=ROOT, env={"PYTHONPATH": str(ROOT / "src"), "JAX_PLATFORMS": "cpu", "PATH": ""}, timeout=900)
+                       cwd=ROOT, env={"PYTHONPATH": str(ROOT / "src"), "JAX_PLATFORMS": "cpu", "PATH": "/usr/sbin:/usr/bin:/bin"}, timeout=900)
     assert r.returncode == 0, r.stderr[-3000:]
     out = json.loads(r.stdout.strip().splitlines()[-1])
     assert out["alive"] and out["scale"] > 1e-3

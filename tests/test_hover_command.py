@@ -228,7 +228,7 @@ def test_device_servo_matches_mjx_flight_in_x64():
     padded sensor servo (zero noise, zero command) == mjx_sensors with the P controller. CPU-JAX x64, 2 beats."""
     pytest.importorskip("jax")
     r = subprocess.run([sys.executable, "-c", SCRIPT, str(P_CTL)], capture_output=True, text=True, cwd=ROOT,
-                       env={"PYTHONPATH": str(ROOT / "src"), "JAX_PLATFORMS": "cpu", "PATH": ""}, timeout=1800)
+                       env={"PYTHONPATH": str(ROOT / "src"), "JAX_PLATFORMS": "cpu", "PATH": "/usr/sbin:/usr/bin:/bin"}, timeout=1800)
     assert r.returncode == 0, r.stderr[-3000:]
     out = json.loads(r.stdout.strip().splitlines()[-1])
     print(out)
@@ -459,7 +459,7 @@ def test_crank_speed_g_device_and_live():
     assert C.LiveCommand(pol)(np.zeros(12))[0] == 0.0
     pytest.importorskip("jax")
     r = subprocess.run([sys.executable, "-c", G_SCRIPT], capture_output=True, text=True, cwd=ROOT,
-                       env={"PYTHONPATH": str(ROOT / "src"), "JAX_PLATFORMS": "cpu", "PATH": ""}, timeout=1800)
+                       env={"PYTHONPATH": str(ROOT / "src"), "JAX_PLATFORMS": "cpu", "PATH": "/usr/sbin:/usr/bin:/bin"}, timeout=1800)
     assert r.returncode == 0, r.stderr[-3000:]
     res = json.loads(r.stdout.strip().splitlines()[-1])
     print(res)
