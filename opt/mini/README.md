@@ -14,6 +14,10 @@ tool here steps at 0.02 ms (`DT_MS=0.02`); they reuse `opt/codesign_flight.Space
 | `dtrim.py` | trim by battery mass, body pitch and battery x at a fixed frequency, no harmonics |
 | `sysid.py` | per-wingbeat model with memory (ARX) from random-input flights, and LQR controllers on it (`--ctrl` files) |
 | `flychk.py` | one closed-loop flight with pushes: crank torque (optionally limited), power, stroke angle |
+| `pat.py` | which steady harmonic gives a pitching moment, and at what torque cost |
+| `ladder.py` | `opt/cruise/cruise.py`'s trim ladder with a harmonic pitch pattern as the third trim variable |
+| `msched.py` | `opt/cruise/schedule.py` with the model with memory: build the speed schedule, fly it |
+| `learn_memory_gain.py` | GPU: learn the gain with one wingbeat of memory through the differentiable flight |
 
 ```bash
 export DT_MS=0.02 PYTHONPATH=src
@@ -30,3 +34,5 @@ python opt/mini/flychk.py D arx2_r0.02.npz 120 0.2 0                            
 What does not carry over from the 0.70 m birds: `hover.trim` (its harmonic trim costs about 15 mNm of crank torque per
 1% of depth at 19 Hz and moves the bird off its steady wingbeat) and `hover.lqr` (its memoryless per-wingbeat model
 mispredicts the lateral motion; the crank rotors hold several times the bird's angular momentum).
+
+Forward flight and the battery height: finding `2026-11-29-free-mini-battery-height-tradeoff`.

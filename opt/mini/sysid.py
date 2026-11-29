@@ -20,6 +20,7 @@ from hover import reduced as Rd
 
 KICK = np.r_[np.zeros(3), [0.02] * 3, [0.03] * 3, [0.3] * 3]          # att (rad), vel (m/s), w (rad/s) std
 U_STD = 0.008
+R_LIST = [float(x) for x in os.environ.get("R_LIST", "0.05,0.02,0.01,0.005").split(",")]   # LQR input tolerances (hover.lqr.cost)
 LAT = np.array([1, 3, 5, 7, 9, 11]); LON = np.array([0, 2, 4, 6, 8, 10])   # y, roll, yaw, vy, wx, wz | x, z, pitch, vx, vz, wy
 
 
@@ -34,12 +35,13 @@ def trial(args):
     L.rotate_bird(m, d, q, rotate_vel=True)
     L.kick(m, d, d12)
     mujoco.mj_forward(m, d)
+    vT = np.concatenate([Q._W.get("v_T", np.zeros(3)), np.zeros(9)])     # a cruise release: the reference moves v T per wingbeat
     X, U = [L.strobe(bird, d, rel.com_ref, rel.q_ref) - rel.x_orbit], []
     try:
-        for _ in range(beats):
+        for k in range(beats):
             u = U_STD * rng.normal(size=len(theta) - 1)
             drive.set_theta(theta + np.concatenate([[0.0], u])); drive.beat(); mujoco.mj_forward(m, d)
-            X.append(L.strobe(bird, d, rel.com_ref, rel.q_ref) - rel.x_orbit); U.append(u)
+            X.append(L.strobe(bird, d, rel.com_ref, rel.q_ref) - rel.x_orbit - (k + 1) * vT); U.append(u)
     except FloatingPointError:
         return None
     return np.array(X), np.array(U)
@@ -109,7 +111,7 @@ if __name__ == "__main__":
         if p == 2:
             W = fit(data, p)
             for sine in (False, True):
-                for r in (0.05, 0.02, 0.01, 0.005):
+                for r in R_LIST:
                     c, rho = controller(W, p, nu, r, sine)
                     Rd.save_controller(d / f"arx{p}{'s' if sine else ''}_r{r}.npz", c)
                     print(f"   ARX({p}) LQR {'sine depths only' if sine else 'all depths'} r {r}: closed-loop |eig| max {rho:.3f}, |K| max {np.abs(c['K']).max():.3f}")
