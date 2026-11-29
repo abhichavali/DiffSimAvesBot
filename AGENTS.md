@@ -269,6 +269,13 @@ for CPU/numpy, within `JAX_RTOL` for JAX/MJX. The harness docstring is the contr
   checks of command flight disable contacts (`opt/hover_cmd.py cpu`; the viewer moves the floor away).
   The committed `designs/hummer/free-hover/lqr.npz` is stale against today's code (A 15.6%, B 8.4% off):
   linearize afresh (in x64 on the device: float32 finite differences are 12-17% off) for new designs.
+- **Crank power has two definitions.** The designs table, the findings and the paper quote MOTORING power (the
+  positive part of each crank's torque x speed; `mjx_flight.fly`'s number). The net work is about 5% lower
+  (free-fast hover: 8.57 W motoring, 8.15 W net) and is the one an energy balance closes on: 68% crank hinge
+  damping, 24% aero, 6% tendon limit rows, 2% tendon dampers (finding `2026-11-28-free-fast-physics-audit`).
+- **Peak crank torque is integrator-sensitive at 0.13 ms.** Euler reads free-fast's tethered peak as 122.5 mNm
+  and stays within 0.5% down to 0.0325 ms. implicitfast reads 167 mNm at 0.13 ms and 134 at 0.0325, RK4 144 at
+  0.13: their error is first order in the step and converges to Euler's value. Quote free-bird peaks from Euler.
 - **JIT cost**: every MJX entry point pays an XLA compile first (a few seconds for
   `run_mjx_fixed_frequency`, ~10-20 s per golden full-tier item on a laptop CPU, minutes
   for a tri-integrator / rotating-batch optimizer setup); a new shape, integrator, dt or
