@@ -149,8 +149,14 @@ def strut_body(
     return body
 
 
+def springlength(rest: float, pull_only: bool) -> str:
+    """MJCF ``springlength``: one value is a two-way spring about ``rest`` (it pushes when shorter); pull-only
+    is the dead band ``0 rest``, a cable that is slack below ``rest``."""
+    return f"0 {rest}" if pull_only else str(rest)
+
+
 def structural_tendon(tendon_el, name, length, stiffness, damping, pretension, rgba,
-                      mobile_site, fixed_site, width=None) -> None:
+                      mobile_site, fixed_site, width=None, pull_only=False) -> None:
     """One structural tendon: range [0, posed length], spring rest = posed length * pretension
     (pretension < 1 pre-tensions it)."""
     attrs = {
@@ -159,7 +165,7 @@ def structural_tendon(tendon_el, name, length, stiffness, damping, pretension, r
         "range": f"0.0 {length}",
         "stiffness": str(stiffness),
         "damping": str(damping),
-        "springlength": str(length * pretension),
+        "springlength": springlength(length * pretension, pull_only),
     }
     if width is not None:
         attrs["width"] = str(width)

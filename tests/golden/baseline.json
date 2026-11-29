@@ -276,7 +276,8 @@
        "pretension": 1.166574,
        "color": null
       }
-     }
+     },
+     "pull_only": false
     },
     "motors": {
      "disk": {
@@ -7208,7 +7209,8 @@
       }
      ],
      "edge_overrides": {},
-     "individual_overrides": {}
+     "individual_overrides": {},
+     "pull_only": false
     },
     "motors": {
      "disk": {
@@ -14140,7 +14142,8 @@
       }
      ],
      "edge_overrides": {},
-     "individual_overrides": {}
+     "individual_overrides": {},
+     "pull_only": false
     },
     "motors": {
      "disk": {
@@ -20649,7 +20652,8 @@
        "pretension": 1.183884,
        "color": null
       }
-     }
+     },
+     "pull_only": false
     },
     "motors": {
      "disk": {
@@ -27722,7 +27726,8 @@
        "pretension": 1.166574,
        "color": null
       }
-     }
+     },
+     "pull_only": false
     },
     "motors": {
      "disk": {
@@ -34654,7 +34659,8 @@
       }
      ],
      "edge_overrides": {},
-     "individual_overrides": {}
+     "individual_overrides": {},
+     "pull_only": false
     },
     "motors": {
      "disk": {
@@ -41731,7 +41737,8 @@
        "pretension": 1.166574,
        "color": null
       }
-     }
+     },
+     "pull_only": false
     },
     "motors": {
      "disk": {
@@ -48808,7 +48815,8 @@
        "pretension": 1.188533,
        "color": null
       }
-     }
+     },
+     "pull_only": false
     },
     "motors": {
      "disk": {

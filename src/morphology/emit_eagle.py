@@ -475,7 +475,8 @@ def _add_wrist_tendons(tendon_el, shoulder: CompiledShoulder, morph,
         rgba = hex_to_rgba(STRUCTURAL_TENDON_COLORS[index]) if color_structural_tendons else "0.25 0.55 0.9 1"
         structural_tendon(tendon_el, f"{prefix}_wrist_{m_node}_to_{f_node}", length, w.stiffness, w.damping,
                           w.pretension, rgba, f"{prefix}_wrist_distal_{m_node}",
-                          f"{prefix}_wrist_proximal_{f_node}", width=w.tendon_width)
+                          f"{prefix}_wrist_proximal_{f_node}", width=w.tendon_width,
+                          pull_only=morph.tendons.pull_only)
 
 
 def add_bone_servos(act: ET.Element, compiled: CompiledMorphology) -> None:

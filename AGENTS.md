@@ -151,7 +151,8 @@ uv run python -m tests.golden check [--quick]      # behavior check (see below)
   node names (`t1`, `t1_2`, ...). Six sigma-generators expand to 12 structural tendons; the
   R-side geometry mirrors L exactly, materials need not (`overrides:` are per tendon; the
   flagship's L and R differ). Structural rest lengths are **derived** from posed anchor
-  distance x pretension, never hand-written.
+  distance x pretension, never hand-written. Every tendon is a two-way spring unless the
+  `tendons:` block says `pull_only = true` (Known bugs).
 - **Quaternions** are MuJoCo **w-first**: `[w, x, y, z]`.
 - **Harmonic clock**: `data.time` is reset to 0 after the rest settle, so the control's
   harmonics start at rollout start. CPU replay and export use the MJX rollout's
@@ -312,6 +313,13 @@ Keep this list and `opt/README.md` "Known issues" in sync.
   with that limit active (5 tendon-limit rows at qpos0).
 - GUI: `run_gui`'s `RunConfig.loss` is never read; the design inspector leaks one
   `mkdtemp` scene dir per tab.
+- Tendons push. Every tendon, motor tendons included, is emitted with one `springlength`, which MuJoCo treats
+  as a two-way spring: shorter than its rest length, it pushes. In free-fast hover the motor tendons push 33-37%
+  of the wingbeat (up to 6.9 N against 8.4 N of tension) and the structural ones up to 1.9 N; the structural
+  `range` limit is soft (default solref) and is exceeded by up to 50%. Every committed design, policy and paper
+  number was derived this way. `pull_only = true` under `tendons:` emits cables (slack below rest; the damper
+  still acts): free-fast, re-trimmed with a new LQR, then hovers at 6.83 Hz, 11.2 W and 169 mNm instead of 5.89 Hz, 8.57 W and 123 mNm
+  (finding `2026-11-28-tendons-are-two-way-springs`). The default stays two-way.
 - Free flight: the free-flight renders (`render_configs`, `render_flight_phases`,
   `render_stroke_plane`) drive the plain control, not the hover policy, so the bird falls.
   `view_free_hover.py` and the GUI treat any `closed_loop` npz as a state MLP, so a `hover.reduced`

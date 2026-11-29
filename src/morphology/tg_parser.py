@@ -212,6 +212,7 @@ class _TgParser:
         self.generators: List[TendonGenerator] = []
         self.edge_overrides: Dict[str, TendonMaterial] = {}
         self.individual_overrides: Dict[str, TendonMaterial] = {}
+        self.tendon_pull_only = False
         self.disk: Dict[str, Any] = {}
         self.motor_feet = (1, 4)
         self.motors: Dict[str, Any] = {}
@@ -279,6 +280,9 @@ class _TgParser:
                 self.tendon_defaults.update(_parse_brace_dict(line[len("defaults "):].strip()))
                 continue
             if line.startswith("length"):
+                continue
+            if line.startswith("pull_only"):
+                self.tendon_pull_only = bool(_parse_scalar(_assignment(line)[1]))
                 continue
             if line.startswith("generators under sigma:"):
                 in_overrides = False
@@ -428,6 +432,7 @@ class _TgParser:
                 generators=tuple(self.generators),
                 edge_overrides=dict(self.edge_overrides),
                 individual_overrides=dict(self.individual_overrides),
+                pull_only=self.tendon_pull_only,
             ),
             motors=Motors(
                 disk=DiskSpec(

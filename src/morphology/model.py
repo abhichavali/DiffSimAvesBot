@@ -105,6 +105,9 @@ class TendonNet:
     edge_overrides: Dict[str, TendonMaterial] = field(default_factory=dict)
     # per-emitted tendon overrides keyed by legacy MJCF name, e.g. "L_t1_to_t1_2"
     individual_overrides: Dict[str, TendonMaterial] = field(default_factory=dict)
+    # False (every committed design): each tendon, motor tendons included, is a two-way spring and pushes
+    # when shorter than its rest length. True: a cable, slack below its rest length.
+    pull_only: bool = False
 
 
 @dataclass

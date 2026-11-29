@@ -168,7 +168,7 @@ def phase_trace(
             trace["torque"][name].append(1000.0 * float(data.actuator_force[aid]))
         for name, tid in tendon_ids.items():
             trace["motor_tension"][name].append(
-                tendon_tension(model, data, tid, float(model.tendon_lengthspring[tid][0])))
+                tendon_tension(model, data, tid, float(model.tendon_lengthspring[tid][1])))
         for name, dof in qvel_ids.items():
             trace["speed"][name].append(abs(float(data.qvel[dof])))
         energy = 0.0
@@ -176,7 +176,7 @@ def phase_trace(
             # ponytail: spring + damper only; the tendon-limit efc force (up to ~2.4 N when a
             # cable hits its range max) is not added. Sum efc_force over mjCNSTR_LIMIT_TENDON
             # rows with efc_id == tid if the full cable tension is needed.
-            rest_length = float(model.tendon_lengthspring[tid][0])
+            rest_length = float(model.tendon_lengthspring[tid][1])
             displacement = float(data.ten_length[tid]) - rest_length
             trace["tension"][name].append(tendon_tension(model, data, tid, rest_length))
             trace["displacement"][name].append(1000.0 * displacement)
@@ -341,12 +341,12 @@ def work_loop_data(
             ("Upstroke tendon (blue)", "L_motor_t1"),
         ):
             tid = motor_tendon_ids[tendon_name]
-            rest = float(model.tendon_lengthspring[tid][0])
+            rest = float(model.tendon_lengthspring[tid][1])
             motor_tendon_loops[label]["x"].append(1000.0 * (float(data.ten_length[tid]) - rest))
             motor_tendon_loops[label]["y"].append(tendon_tension(model, data, tid, rest))
 
         for name, tid in zip(structural_names, structural_ids):
-            rest = float(model.tendon_lengthspring[tid][0])  # spring only, as in phase_trace
+            rest = float(model.tendon_lengthspring[tid][1])  # spring only, as in phase_trace
             structural_loops[name]["x"].append(1000.0 * (float(data.ten_length[tid]) - rest))
             structural_loops[name]["y"].append(tendon_tension(model, data, tid, rest))
 

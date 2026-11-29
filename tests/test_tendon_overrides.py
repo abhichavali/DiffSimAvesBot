@@ -11,7 +11,7 @@ from pathlib import Path
 import mujoco
 
 from design_paths import DEFAULT_HUMMER_TG, EAGLE_TG
-from morphology.compile import compile_morphology
+from morphology.compile import compile_file, compile_morphology
 from morphology.emit_mjcf import emit_mjcf
 from morphology.mjcf_parts import color_to_rgba
 from morphology.model import TendonDefaults, TendonMaterial, TendonNet
@@ -110,3 +110,32 @@ def test_inset_motor_anchor_is_bridged_by_a_rod(tmp_path):
         assert [g.get("name") for g in strut.iter("geom") if "motor_rod" in g.get("name", "")] == [
             f"{side}_part_1_motor_rod_0", f"{side}_part_1_motor_rod_1"]
         assert strut.find(f"site[@name='{side}_part_1_motor_t1']") is not None
+
+
+def test_pull_only_tendons(tmp_path):
+    """`pull_only = true` under `tendons:` emits every tendon (motor ones too) as a cable: zero force below
+    its rest length. Without the key the scene is the two-way-spring one, unchanged."""
+    text = DEFAULT_HUMMER_TG.read_text()
+    assert "pull_only" not in text
+    tg = tmp_path / "shoulder.tg"
+    tg.write_text(text.replace("    length = derived", "    length = derived\n    pull_only = true"))
+    (tmp_path / "control.tg").write_text((DEFAULT_HUMMER_TG.parent / "control.tg").read_text())
+    two_way, cable = emitted(DEFAULT_HUMMER_TG), emitted(tg)
+    for a, b in zip(two_way.find("tendon"), cable.find("tendon"), strict=True):
+        if "springlength" in a.attrib:      # the probe's motor tendons have no spring yet
+            assert b.get("springlength") == f"0 {a.get('springlength')}"
+    model = mujoco.MjModel.from_xml_string(compile_file(tg))
+    assert (model.tendon_lengthspring[:, 0] == 0).all() and (model.tendon_lengthspring[:, 1] > 0).all()
+    data = mujoco.MjData(model)
+    tid = model.tendon("L_motor_t1").id
+    model.tendon_lengthspring[tid, 1] = 1.0   # far longer than the tendon: slack
+    model.tendon_damping[tid] = 0.0
+    mujoco.mj_forward(model, data)
+    assert data.ten_length[tid] < 1.0
+    plain = mujoco.MjModel.from_xml_string(compile_file(DEFAULT_HUMMER_TG))
+    plain.tendon_lengthspring[tid] = 1.0
+    pdata = mujoco.MjData(plain)
+    mujoco.mj_forward(plain, pdata)
+    dof = model.joint("L_t1_disk_hinge").dofadr[0]
+    assert data.qfrc_spring[dof] == 0.0 or abs(data.qfrc_spring[dof]) < abs(pdata.qfrc_spring[dof]) * 1e-9
+    assert abs(pdata.qfrc_spring[dof]) > 0   # the two-way spring pushes on the crank

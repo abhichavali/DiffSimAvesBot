@@ -20,6 +20,7 @@ from morphology.mjcf_parts import (
     STRUCTURAL_TENDON_COLORS,
     color_to_rgba,
     hex_to_rgba,
+    springlength,
     strut_body,
     structural_tendon,
     vec2,
@@ -423,7 +424,8 @@ def _add_tendons(
             # Debug palette overrides the per-tendon color when requested.
             rgba = hex_to_rgba(STRUCTURAL_TENDON_COLORS[index]) if color_structural_tendons else color_to_rgba(color)
             structural_tendon(tendon_el, name, length, stiff, damp, pret, rgba,
-                              f"{shoulder.mobile_body}_{m_node}", f"{shoulder.fixed_body}_{f_node}")
+                              f"{shoulder.mobile_body}_{m_node}", f"{shoulder.fixed_body}_{f_node}",
+                              pull_only=morph.tendons.pull_only)
 
         if morph.wing.bones is not None:
             emit_eagle.add_tendons(tendon_el, shoulder, morph, color_structural_tendons)
@@ -449,7 +451,7 @@ def _add_tendons(
                     "range": f"{r.l_min} {r.l_max}",
                     "stiffness": str(morph.motors.tendon_stiffness),
                     "damping": str(morph.motors.tendon_damping),
-                    "springlength": str(r.springlength),
+                    "springlength": springlength(r.springlength, morph.tendons.pull_only),
                 }
             spatial = ET.SubElement(tendon_el, "spatial", **attrs)
             ET.SubElement(spatial, "site", site=f"{shoulder.mobile_body}_motor_t{anchor}")

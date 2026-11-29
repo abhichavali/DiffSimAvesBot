@@ -29,7 +29,10 @@ numbers. Never hand-edit a compiled `scene.xml`: edit the `.tg` and recompile.
 - **Tendons**: `defaults { stiffness: 200 N/m, damping: 0.5, pretension: 0.827, width: 0.75 mm }`,
   `length = derived`, six `generators under sigma:` edges `M[1A] -- F[4B]` (station +
   face anchors) expand to 12 structural tendons; the R side mirrors L's geometry.
-  Rest length = posed anchor distance x pretension: never write a length.
+  Rest length = posed anchor distance x pretension: never write a length. `pull_only = true` (a line
+  beside `length = derived`) makes every tendon, motor tendons included, a cable that is slack below its
+  rest length. Without it each tendon is a two-way spring and pushes when short (AGENTS.md "Known bugs");
+  a design's policy must be re-derived after switching.
 - **Overrides** are per tendon, by compiled name, L and R separately:
   `overrides:` then `L_t1_to_t1_2 { stiffness: 184.4553 N/m, pretension: 0.743129 }`.
   There are no per-sigma-family overrides. See `designs/hummer/hover-soft-it009p/shoulder.tg`.
