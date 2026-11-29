@@ -1,7 +1,8 @@
 ---
 title: Backprop through MJX diverges past one wingbeat; one-wingbeat forward-mode gradients are accurate
 date: 2026-09-24
-status: current
+status: superseded
+superseded_by: 2026-11-09-diffsim-harmonic-gain-parity (forward mode through the exact flight works; reverse mode on hover.env still diverges)
 tags: [mjx, free-flight]
 ---
 
@@ -28,4 +29,7 @@ AD over a single wingbeat with the full solver is accurate and can build linear 
 - Co-design is unaffected: it uses forward-mode `jacfwd` over a small parameter count.
 
 ## Status notes
-Current.
+Superseded 2026-11-09 by `2026-11-09-diffsim-harmonic-gain-parity`: forward-mode gradients through the
+CPU-exact `hover.mjx_flight` (full solver) stayed accurate over 4-24 wingbeats and learned a hovering gain
+from zero. What survives: reverse-mode BPTT through `hover.env` with `iterations=1` diverges (the measured
+numbers above), and reverse mode still cannot trace the full solver.

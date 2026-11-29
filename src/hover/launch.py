@@ -159,11 +159,14 @@ class Released:
 
 
 def release(bird: Bird, theta, attitude, K, *, n_cradle=12, n_avg=6, k_phi=K_PHI,
-            body_inertia=None, v=None) -> Released:
+            body_inertia=None, v=None, cradle_hz=1.5) -> Released:
     """Settle the bird on ``theta`` at ``attitude`` (wxyz) in the mean-only cradle, then release it.
     ``v`` (3, world): a MOVING cradle (steady flight at v): every free joint starts at linear velocity v and the
     cradle holds the pose error against the target moving at v (strobe - [v t, 0, v, 0]); released at speed.
-    None = the hover cradle (unchanged)."""
+    None = the hover cradle (unchanged). ``cradle_hz``: the cradle's bandwidth (the flight control's ``cradle_hz``). It
+    acts on a one-wingbeat moving average, i.e. half a wingbeat late: at 1.5 Hz a bird flapping below ~7 Hz rings
+    it at ~2.4 Hz (period-5 beat-to-beat lift), which corrupts the trim; 0.75 Hz does not (finding
+    2026-10-26-launch-cradle-rings-slow-birds)."""
     m, af = bird.model, bird.af
     m.opt.gravity[:] = 0
     sim = PlateWingSim(m, bird.morph); d = sim.data; d.qvel[:] = 0
@@ -173,7 +176,7 @@ def release(bird: Bird, theta, attitude, K, *, n_cradle=12, n_avg=6, k_phi=K_PHI
         for j in np.flatnonzero(m.jnt_type == mujoco.mjtJoint.mjJNT_FREE):
             d.qvel[m.jnt_dofadr[j]:m.jnt_dofadr[j] + 3] = v
     m.opt.gravity[:] = (0, 0, -9.81); mujoco.mj_forward(m, d)
-    M, I, ws = m.body_mass.sum(), flying.cradle_inertia(m) if body_inertia is None else body_inertia, 2 * math.pi * 1.5
+    M, I, ws = m.body_mass.sum(), flying.cradle_inertia(m) if body_inertia is None else body_inertia, 2 * math.pi * cradle_hz
     kp, kd, ki = M * ws**2, 2 * 0.8 * M * ws, M * ws**3 / 4
     kr, krd, kri = I * ws**2, 2 * 0.8 * I * ws, I * ws**3 / 4
     com0, q0 = d.subtree_com[0].copy(), d.xquat[af].copy()

@@ -328,6 +328,18 @@ def linear_policy(Kg, u_max=0.15):
     return lambda s: jnp.clip(-(Kg @ s), -u_max, u_max)
 
 
+def memory_policy(Kz, u_max=0.15):
+    """A policy with one wingbeat of memory, u = clip(-Kz [s, s_prev, u_prev]) with Kz (8K, 24 + 8K): what
+    hover.reduced.LinearController does with an "lqg" controller from opt/mini/sysid.py. A stateful policy for
+    :func:`fly` is a pair (p0, f) with f(p, s) -> (p, u)."""
+    nu = Kz.shape[0]
+
+    def f(p, s):
+        u = jnp.clip(-(Kz @ jnp.concatenate([s, p])), -u_max, u_max)
+        return jnp.concatenate([s, u]), u
+    return jnp.zeros(12 + nu, Kz.dtype), f
+
+
 def mlp_policy(mlp: dict):
     """hover.policy.FlightPolicy.correction (without the leading 0) as a pure function; ``mlp`` = load_mlp()."""
     layers = [(jnp.asarray(W, fdtype()), jnp.asarray(b, fdtype())) for W, b in mlp["layers"]]
@@ -351,12 +363,17 @@ def park(alive, c: Carry, c_rest: Carry) -> Carry:
     return jax.tree_util.tree_map(lambda x, y: jnp.where(alive, x, y), c, c_rest)
 
 
-def fly(S: Static, ar: Arrays, n_beats: int, kicks, *, policy=None, pert=None, theta=None):
+def fly(S: Static, ar: Arrays, n_beats: int, kicks, *, policy=None, pert=None, theta=None, v_ref=None, crank_skip=None):
     """hover.launch.fly on the device. ``kicks`` (n_beats, 12) are applied at the start of each wingbeat
     (zeros = none), ``pert`` (12) rotates (att entries 3:6) and kicks the bird before wingbeat 0 as hover.lqr
     does, ``policy(s) -> du (8K)`` is pure (hover.mjx_sensors flies policies that read sensors and carry an
-    observer). Returns (S (n_beats+1, 12), U (n_beats, 8K), alive (n_beats+1,)): beats after the CPU's loss rule
+    observer), or a pair (p0, f) with f(p, s) -> (p, du) that carries its own state (:func:`memory_policy`). ``v_ref`` (3,): the position reference moves at this velocity (cruise: opt/cruise/cruise_fly.py's
+    x[:3] -= v T k), and the returned / policy states are relative to it.
+    Returns (S (n_beats+1, 12), U (n_beats, 8K), alive (n_beats+1,)): beats after the CPU's loss rule
     fires (non-finite or tilt > 60 deg) have alive=False (the CPU stops there; see :func:`lost_at`).
+    ``crank_skip`` (int): also return per-wingbeat crank stats (n_beats, 2) = [mean motoring power (sum over cranks of
+    max(0, force x velocity)) [W], peak |crank force| leaving out the first ``crank_skip`` steps (the smooth peak:
+    a changed harmonic command makes a one-step impulse at the wingbeat start)].
     """
     theta = ar.theta if theta is None else theta
     nu = 8 * S.K
@@ -367,23 +384,46 @@ def fly(S: Static, ar: Arrays, n_beats: int, kicks, *, policy=None, pert=None, t
         dx = kick(S, ar, dx, pert)
     c = c._replace(dx=dx)
     c_rest = c
+    T = S.n_step * S.dt
+    ref = (lambda n: 0.0) if v_ref is None else (
+        lambda n: jnp.concatenate([v_ref * T * n, jnp.zeros(9, v_ref.dtype)]))
 
-    def one(state, kick_n):
-        c, alive = state
+    crank = jnp.asarray(S.crank_ids, jnp.int32)
+
+    def on_step(st, dx):                            # st = [step, sum of motoring power, peak |force|]
+        f = dx.actuator_force[crank]
+        return jnp.stack([st[0] + 1, st[1] + jnp.maximum(f * dx.actuator_velocity[crank], 0.0).sum(),
+                          jnp.where(st[0] >= crank_skip, jnp.maximum(st[2], jnp.abs(f).max()), st[2])])
+
+    stateful = isinstance(policy, tuple)
+    p0 = policy[0] if stateful else jnp.zeros((), dx.qpos.dtype)
+
+    def one(state, xs):
+        c, alive, p = state
+        kick_n, n = xs
         dx = kick(S, ar, c.dx, kick_n)              # zero kick = mj_forward only
-        s = strobe(S, ar, dx)
+        s = strobe(S, ar, dx) - ref(n)
         alive = alive & jnp.all(jnp.isfinite(s)) & (jnp.linalg.norm(s[3:5]) <= LOST_TILT)
-        u = jnp.zeros(nu, dx.qpos.dtype) if policy is None else policy(s)
+        if stateful:
+            p, u = policy[1](p, s)
+        else:
+            u = jnp.zeros(nu, dx.qpos.dtype) if policy is None else policy(s)
         u = jnp.where(alive, u, 0.0)
         c = park(alive, c._replace(dx=dx), c_rest)
-        c, _ = beat(S, ar, c, theta + jnp.concatenate([jnp.zeros(1, u.dtype), u]))
-        return (c, alive), (s, u, alive)
+        th = theta + jnp.concatenate([jnp.zeros(1, u.dtype), u])
+        if crank_skip is None:
+            c, _ = beat(S, ar, c, th)
+            return (c, alive, p), (s, u, alive, jnp.zeros((), u.dtype))
+        c, st = beat(S, ar, c, th, on_step, jnp.zeros(3, u.dtype))
+        return (c, alive, p), (s, u, alive, jnp.stack([st[1] / S.n_step, st[2]]))
 
-    (c, alive), (Ss, Us, As) = jax.lax.scan(one, (c, jnp.asarray(True)), kicks)
+    (c, alive, _), (Ss, Us, As, Cs) = jax.lax.scan(one, (c, jnp.asarray(True), p0),
+                                               (kicks, jnp.arange(kicks.shape[0], dtype=kicks.dtype)))
     dx = forward(ar, c.dx)
-    s = strobe(S, ar, dx)
+    s = strobe(S, ar, dx) - ref(kicks.shape[0])
     last_alive = alive & jnp.all(jnp.isfinite(s))
-    return jnp.concatenate([Ss, s[None]]), Us, jnp.concatenate([As, last_alive[None]])
+    out = jnp.concatenate([Ss, s[None]]), Us, jnp.concatenate([As, last_alive[None]])
+    return out if crank_skip is None else (*out, Cs)
 
 
 def one_beat(S: Static, ar: Arrays, pert, du, rotate_vel=False):

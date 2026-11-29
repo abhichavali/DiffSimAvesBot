@@ -3,6 +3,7 @@
     mjpython src/view_free_hover.py [--tg designs/hummer/free-hover/shoulder.tg]
         [--control designs/hummer/free-hover/control.tg] [--speed 0.25] [--open-loop]
     mjpython src/view_free_hover.py --control designs/hummer/free-hover/command.tg [--sensors] [--stdin]
+    mjpython src/view_free_hover.py --tg designs/hummer/free-fast/shoulder.tg --control designs/hummer/free-fast/cruise.tg
 
 The control's open loop (per-crank Fourier drive, phase-locked cranks) flies the bird; its closed loop (the
 per-wingbeat MLP, if the file names one) corrects the harmonics once per wingbeat. Nothing else acts on the
@@ -18,8 +19,15 @@ that runs mjpython). Without it (or without that permission) each tap toggles a 
 ``--stdin`` also reads one command per line (``FWD``, ``UP 0.2``, ``HOVER``, ``PUSH``, ``LOOP``): the GUI's
 Viewer tab drives the bird through it. ``--sensors`` flies the servo on its observer (``command_observer``:
 mocap position with 5 ms latency + the IMU attitude filter and gyro, datasheet noise x ``--noise-scale``)
-instead of the true state. Command flight is free air, as the policy was evaluated: contacts off and the
-floor (0.25 m below the release) moved out of the way.
+instead of the true state. Command flight is free air, as the policy was evaluated: contacts off; the floor is only a
+visual reference, 5 m below the release and sinking to stay 3 m below the bird.
+
+A cruise control (``cruise_schedule``, hover.cruise.Cruise) flies the same keys up to the ends of its trim ladders
+(free-fast: forward 5, reverse 2, climb 2, descent 1.5 m/s): HOLD an arrow = accelerate that way (0.5 m/s^2, reverse
+0.25), release = slow down to hover; + / - = top forward speed +-0.5 m/s, Home = hover. One direction at a time: the
+last-pressed arrow wins, and a change of axis slows to hover first (the overlay says so). Free air, its table's timestep (0.065
+ms) and the cranks limited to 200 mNm, as checked by ``opt/cruise/schedule.py fly``. Without held keys (no pynput),
+arrows toggle a direction on / off.
 """
 
 from __future__ import annotations
@@ -41,6 +49,7 @@ import numpy as np
 
 from design_paths import FREE_HOVER_TG
 from hover import launch as L
+from hover.cruise import CRANK_LIMIT, Cruise, beat_steps
 from hover.policy import load_flight_policy
 
 # GLFW key codes (mujoco.viewer passes key PRESSES only to key_callback)
@@ -51,12 +60,14 @@ KEY_HOME, KEY_PLUS, KEY_MINUS, KEY_KP_ADD, KEY_KP_SUB = 268, 61, 45, 334, 333
 class Keys:
     """Arrow-key driving: held keys (pynput press / release, if it delivers events) or, as a fallback, toggles
     from the viewer's key presses. ``axes()`` -> (forward -1/0/+1, up -1/0/+1); a latched command (GUI / stdin /
-    toggles) applies while no arrow is held."""
+    toggles) applies while no arrow is held. ``exclusive`` (cruise: one axis at a time): the last-pressed axis wins,
+    so Up / Down while moving forward slows to hover and climbs instead of being ignored."""
 
-    def __init__(self):
+    def __init__(self, exclusive=False):
         self.held, self.lock = set(), threading.Lock()
         self.hold_mode = False               # True once pynput has delivered an arrow event
         self.latch = [0, 0]
+        self.exclusive, self.last = exclusive, 0     # last = axis of the latest arrow press (0 fwd/back, 1 up/down)
 
     def start_listener(self) -> str:
         try:
@@ -71,6 +82,7 @@ class Keys:
                     if not self.hold_mode:
                         self.hold_mode, self.latch = True, [0, 0]
                     self.held.add(names[k])
+                    self.last = int(names[k] in ("up", "down"))
 
         def release(k):
             if k in names:
@@ -89,6 +101,8 @@ class Keys:
                 return
             i, sgn = {"right": (0, 1), "left": (0, -1), "up": (1, 1), "down": (1, -1)}[name]
             self.latch[i] = 0 if self.latch[i] == sgn else sgn
+            if self.exclusive:
+                self.latch[1 - i] = 0
 
     def set_latch(self, f: int, z: int) -> None:
         with self.lock:
@@ -99,7 +113,11 @@ class Keys:
             h = self.held
             f = ("right" in h) - ("left" in h)
             z = ("up" in h) - ("down" in h)
-            return (f, z) if h else tuple(self.latch)
+            if not h:
+                return tuple(self.latch)
+            if self.exclusive and f and z:
+                return (0, z) if self.last else (f, 0)
+            return f, z
 
 
 def read_stdin(q: queue.Queue) -> None:
@@ -131,37 +149,49 @@ def main() -> None:
             from hover import sensors as Sn
             noise = Sn.SensorNoise(pos_latency_ms=float(fp.command.get("sensor_pos_latency_ms", 5.0))).scaled(args.noise_scale)
             sensor = Sn.Sensors(noise, att_mode="filter", seed=int(time.time()))
-    has_loop = fp.mlp is not None or live is not None
-    bird = L.load_bird(args.tg, control=control)
-    if live is not None:                       # free air, as evaluated (the floor is 0.25 m below the release)
+    cruise = Cruise(fp.cruise, fp.theta, fp.attitude) if fp.cruise is not None else None
+    has_loop = fp.mlp is not None or live is not None or cruise is not None
+    bird = L.load_bird(args.tg, control=control, **({"dt_ms": cruise.dt_ms} if cruise else {}))
+    planes = bird.model.geom_type == mujoco.mjtGeom.mjGEOM_PLANE
+    if live is not None or cruise is not None:   # free air, as evaluated (the floor is 0.25 m below the release)
         bird.model.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_CONTACT)
-        planes = bird.model.geom_type == mujoco.mjtGeom.mjGEOM_PLANE
-        bird.model.geom_pos[planes, 2] -= 100.0
+        bird.model.geom_sameframe[planes] = mujoco.mjtSameFrame.mjSAMEFRAME_NONE     # else geom_pos is ignored
+        bird.model.geom_pos[planes, 2] -= 4.75
     print(f"launching {control.name}: settling the bird in the launch cradle...", flush=True)
-    rel = L.release(bird, fp.theta, fp.attitude, fp.K, k_phi=fp.phase_lock)
+    rel = (L.release(bird, cruise.theta0(), cruise.attitude0, fp.K, k_phi=fp.phase_lock, cradle_hz=fp.cradle_hz) if cruise
+           else L.release(bird, fp.theta, fp.attitude, fp.K, k_phi=fp.phase_lock, cradle_hz=fp.cradle_hz))
     sim = copy.deepcopy(rel.sim)
     drive = copy.copy(rel.drive); drive.sim = sim; drive.L_des = rel.drive.L_des.copy()
     m, d = sim.model, sim.data
+    if cruise is not None:
+        m.actuator_forcelimited[sim.crank_ids] = 1
+        m.actuator_forcerange[sim.crank_ids] = [-CRANK_LIMIT, CRANK_LIMIT]
     n_beat = round(2 * math.pi / bird.omega / m.opt.timestep)
     if sensor is not None:
         sensor.start(bird, rel, sim, fp.theta)
     state = {"closed": has_loop and not args.open_loop, "push": False}
     cmds: queue.Queue = queue.Queue()
     rng = np.random.default_rng()
-    keys = Keys()
+    keys = Keys(exclusive=cruise is not None)
     if live is not None:
         drive_speed = [live.default_speed("FWD"), live.default_speed("UP")]     # m/s: forward/back, up/down
         v_top = max(live.envelope.values()) if live.envelope else 1.0
+    if cruise is not None:
+        drive_speed, v_top = [cruise.v_max, 0.0], cruise.v_max
+    steer = live is not None or cruise is not None
 
     def key(code: int) -> None:
         if code == ord("P"):
             state["push"] = True
         elif code == ord("O") and has_loop:
             cmds.put("LOOP")
-        elif live is not None and code in KEY_ARROWS:
+        elif steer and code in KEY_ARROWS:
             keys.viewer_press(KEY_ARROWS[code])
-        elif live is not None and code == KEY_HOME:
+        elif steer and code == KEY_HOME:
             keys.set_latch(0, 0)
+        elif cruise is not None and code in (KEY_PLUS, KEY_MINUS, KEY_KP_ADD, KEY_KP_SUB):
+            drive_speed[0] = float(np.clip(drive_speed[0] + (0.5 if code in (KEY_PLUS, KEY_KP_ADD) else -0.5), 0.5, v_top))
+            print(f"cruise speed {drive_speed[0]:.1f} m/s", flush=True)
         elif live is not None and code in (KEY_PLUS, KEY_MINUS, KEY_KP_ADD, KEY_KP_SUB):
             d = 0.05 if code in (KEY_PLUS, KEY_KP_ADD) else -0.05
             drive_speed[:] = [float(np.clip(v + d, 0.05, v_top)) for v in drive_speed]
@@ -177,8 +207,10 @@ def main() -> None:
             if live is not None and state["closed"]:      # re-engage from where the bird is now
                 live.reset()
                 live.refs.p = s[:3].copy()
+            if cruise is not None and state["closed"]:
+                cruise.p_ref = cruise.p_ref + s[:3]
             print(f"closed loop {'ON' if state['closed'] else 'OFF'}", flush=True)
-        elif live is not None and word in ("HOVER", "FWD", "REV", "UP", "DOWN"):
+        elif steer and word in ("HOVER", "FWD", "REV", "UP", "DOWN"):
             f, z = {"HOVER": (0, 0), "FWD": (1, 0), "REV": (-1, 0), "UP": (0, 1), "DOWN": (0, -1)}[word]
             if rest:
                 drive_speed[0 if f else 1] = abs(float(rest[0]))
@@ -190,57 +222,90 @@ def main() -> None:
     if args.stdin:
         threading.Thread(target=read_stdin, args=(cmds,), daemon=True).start()
     help_keys = "P = push, O = toggle closed/open loop"
+    if cruise is not None:
+        help_keys += ", Right/Left = forward/back, Up/Down = climb/descend, +/- = top forward speed, Home = hover"
+        print("cruise control: " + ", ".join(f"{k} {abs(v):g}" for k, v in cruise.ends().items()) + " m/s; " + keys.start_listener(), flush=True)
     if live is not None:
         help_keys += ", Right/Left = forward/back, Up/Down = climb/descend, Home = hover, +/- = speed"
         print(f"command control ({'sensors: ' + 'pos,att,w observer' if sensor else 'true state'}); envelope "
               + ", ".join(f"{k} {v:g}" for k, v in live.envelope.items()) + " m/s; " + keys.start_listener(), flush=True)
     print(f"released; {'closed' if state['closed'] else 'open'} loop. Keys: {help_keys}.", flush=True)
     sync_every = max(1, round(args.speed / 60.0 / m.opt.timestep))
-    e_f = np.asarray(fp.command["e_f"]) if live is not None else None
+    e_f = np.asarray(fp.command["e_f"]) if live is not None else cruise.e_f if cruise is not None else None
     s = np.zeros(12)
-    beat_s = n_beat * m.opt.timestep
+    beat_s, next_beat, beat, phi = n_beat * m.opt.timestep, 0, 0, drive.phi
+    com_prev = d.subtree_com[0].copy()
     with mujoco.viewer.launch_passive(m, d, key_callback=key) as viewer:
         viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
         viewer.cam.trackbodyid = bird.af
         viewer.cam.distance = 0.7
-        if live is not None:                 # side-on: +x (the bird's forward) is screen right, as the arrows
+        if steer:                            # side-on: +x (the bird's forward) is screen right, as the arrows
             viewer.cam.azimuth, viewer.cam.elevation = 90.0, -12.0
         wall0, sim0, step = time.time(), d.time, 0
         while viewer.is_running():
-            if step % n_beat == 0:
+            if step == next_beat:
                 while not cmds.empty():
                     handle(cmds.get(), s)
                 if state["push"]:
                     state["push"] = False
                     L.kick(m, d, np.r_[np.zeros(6), rng.uniform(-0.3, 0.3, 3), rng.uniform(-1.5, 1.5, 3)])
                     print("push!", flush=True)
+                if steer:                    # the floor is only a motion cue: never closer than 3 m below the bird
+                    m.geom_pos[planes, 2] = np.minimum(m.geom_pos[planes, 2], d.subtree_com[0][2] - 3.0)
                 mujoco.mj_forward(m, d)
-                p_prev = s[:3]
-                s = L.strobe(bird, d, rel.com_ref, rel.q_ref) - rel.x_orbit
-                v_mean = (s[:3] - p_prev) / beat_s              # mean motion over the last wingbeat
-                obs = s if sensor is None else sensor.read(d, s)
-                if live is not None:
+                v_mean = (d.subtree_com[0] - com_prev) / beat_s   # mean motion over the last wingbeat
+                com_prev = d.subtree_com[0].copy()
+                if cruise is not None:
+                    if beat:
+                        cruise.advance(beat_s)
                     f, z = keys.axes()
-                    k = math.sqrt(0.5) if f and z else 1.0      # a diagonal keeps the single-axis total speed
-                    live.set_velocity(k * f * drive_speed[0], k * z * drive_speed[1])
-                    corr = live(obs) if state["closed"] else 0.0
+                    cruise.steer(f, z, drive_speed[0])
+                    th, s = cruise(bird, d, rel.com_ref, closed=state["closed"])
+                    drive.set_theta(th)
+                    phi += 2 * math.pi
+                    n = beat_steps(drive, phi)
                 else:
-                    corr = fp.correction(s) if state["closed"] else 0.0
-                drive.set_theta(fp.theta + corr)
+                    s = L.strobe(bird, d, rel.com_ref, rel.q_ref) - rel.x_orbit
+                    n = n_beat
+                    obs = s if sensor is None else sensor.read(d, s)
+                    if live is not None:
+                        f, z = keys.axes()
+                        k = math.sqrt(0.5) if f and z else 1.0      # a diagonal keeps the single-axis total speed
+                        live.set_velocity(k * f * drive_speed[0], k * z * drive_speed[1])
+                        corr = live(obs) if state["closed"] else 0.0
+                    else:
+                        corr = fp.correction(s) if state["closed"] else 0.0
+                    drive.set_theta(fp.theta + corr)
                 tilt = math.degrees(np.linalg.norm(s[3:5]))
+                if cruise is not None:
+                    o = cruise.at(cruise.vel)
+                    text = (f"target fwd {cruise.target[0]:+.1f} up {cruise.target[1]:+.1f} m/s  commanded fwd {cruise.vel[0]:+.2f} up {cruise.vel[1]:+.2f} m/s"
+                            f"{'' if state['closed'] else '  LOOP OFF'}\n"
+                            f"fwd {v_mean @ e_f:+.2f} m/s  up {v_mean[2]:+.2f} m/s  (mean over the last wingbeat)\n"
+                            f"flap {1 / (n * m.opt.timestep):.2f} Hz  body pitch {o['pitch']:.0f} deg  "
+                            f"att err {math.degrees(np.linalg.norm(s[3:6])):.1f} deg  pos err {np.linalg.norm(s[:3]) * 100:.1f} cm")
+                    if (cruise.target[1] and cruise.vel[0]) or (cruise.target[0] and cruise.vel[1]):
+                        text += "\nslowing to hover before changing direction"
+                    text += ("\nhold arrows: right/left fwd/back, up/down climb/descend, +/- top speed" if keys.hold_mode else
+                             "\narrows toggle: right/left fwd/back, up/down climb/descend, +/- top speed, Home hover")
+                    viewer.set_texts((None, mujoco.mjtGridPos.mjGRID_TOPLEFT, "Cruise", text))
                 if live is not None:
                     text = (f"{live.command} {live.speed:.2f} m/s{'  (sensors)' if sensor else ''}"
                             f"{'' if state['closed'] else '  LOOP OFF'}\n"
                             f"fwd {v_mean @ e_f:+.2f} m/s  up {v_mean[2]:+.2f} m/s  (mean over the last wingbeat)\n"
                             f"pos err {np.linalg.norm(s[:3] - live.x_ref[:3]) * 100 if live.x_ref is not None else 0:.1f} cm"
                             f"  tilt {tilt:.1f} deg  alt {s[2]:+.2f} m")
+                    if (cruise.target[1] and cruise.vel[0]) or (cruise.target[0] and cruise.vel[1]):
+                        text += "\nslowing to hover before changing direction"
                     text += ("\nhold arrows: right/left fwd/back, up/down climb/descend" if keys.hold_mode else
                              "\narrows toggle: right/left fwd/back, up/down climb/descend, Home hover")
                     viewer.set_texts((None, mujoco.mjtGridPos.mjGRID_TOPLEFT, "Command", text))
-                if step % (10 * n_beat) == 0:
+                if beat % 10 == 0:
                     print(f"t {d.time - sim0:6.2f} s  tilt {tilt:5.1f} deg  "
                           f"offset {np.linalg.norm(s[:3]) * 1e3:6.0f} mm  speed {np.linalg.norm(s[6:9]) * 1e3:5.0f} mm/s"
-                          + (f"  [{live.command}]" if live is not None else ""), flush=True)
+                          + (f"  [{live.command}]" if live is not None else "")
+                          + (f"  [command {cruise.vel[0]:+.2f} fwd {cruise.vel[1]:+.2f} up, fwd {v_mean @ e_f:+.2f} up {v_mean[2]:+.2f}]" if cruise is not None else ""), flush=True)
+                beat, next_beat, beat_s = beat + 1, step + n, n * m.opt.timestep
             drive.step()
             if sensor is not None:
                 sensor.step(d)

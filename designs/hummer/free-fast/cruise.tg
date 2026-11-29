@@ -1,0 +1,43 @@
+# CRUISE: control.tg + a speed-scheduled LQR from hover to 2 m/s (opt/cruise/schedule.py; dt 0.065 ms). Flown by hover.cruise / src/view_free_hover.py.
+# FREE-FAST flight policy (src/hover), derived on CPU 2026-11-01: hover.trim from the pk4 #2 device trim (cradle_hz kept
+# at free-lowtorque's 0.988), hover.lqr --rigid-rotation, opt/distill_hover.py. Cruise trims: opt/cruise/ (finding 2026-11-01-free-fast-5mps).
+bird = hummer
+harmonics = 3
+fundamental_frequency = 5.8914667728 Hz
+a0 = 37.0171774645
+a_1 = 0
+a_2 = 0
+a_3 = 0
+b_1 = 0
+b_2 = 0
+b_3 = 0
+# per-crank harmonics [rad/s] (the shared a_n/b_n above are unused by this file)
+a_1.L_t1 = -0.4516395305
+a_2.L_t1 = -0.4085096068
+a_3.L_t1 = -0.4738856321
+b_1.L_t1 = -0.4979701525
+b_2.L_t1 = -1.381277602
+b_3.L_t1 = -3.014066963
+a_1.L_t4 = 1.884766873
+a_2.L_t4 = 0.004642216093
+a_3.L_t4 = -0.5799851989
+b_1.L_t4 = 3.777049509
+b_2.L_t4 = 2.796412331
+b_3.L_t4 = 2.038524016
+a_1.R_t1 = -0.6392073381
+a_2.R_t1 = -0.4784470124
+a_3.R_t1 = -0.6271572201
+b_1.R_t1 = -0.16979081
+b_2.R_t1 = -1.243555863
+b_3.R_t1 = -3.238141931
+a_1.R_t4 = 1.823569568
+a_2.R_t4 = -0.221776101
+a_3.R_t4 = -0.3842489982
+b_1.R_t4 = 3.967599728
+b_2.R_t4 = 2.532106634
+b_3.R_t4 = 1.991223412
+# free-flight policy (hover.policy)
+hover_attitude = 0.999312876726 -0.00139981746977 0.0370240495738 0.00101718903439
+phase_lock = 20
+cradle_hz = 0.988
+cruise_schedule = cruise_schedule.npz

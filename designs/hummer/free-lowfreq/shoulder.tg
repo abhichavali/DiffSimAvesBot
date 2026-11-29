@@ -1,0 +1,127 @@
+name = bi-shoulder
+# FREE-LOWFREQ: designs/hummer/free-le-hinge re-tuned by a CPU evolution strategy (2026-10-27) scored on trimmed hover
+# power with the launch cradle at flap frequency / 5.5 (key cradle_hz in control.tg; finding
+# 2026-10-27-free-lowfreq-search). Changes vs free-le-hinge: wing span x1.134 and chord x1.041 (assets/free-lowfreq/wing.stl),
+# lateral_offset 31 -> 36.0 mm, crank throws 22/25 -> 23.6/27.1 mm, attach_radius 1 -> 0.949 (a rigid bridging rod from the
+# strut edge to the motor-tendon anchor), motor tendon 1000 -> 1111 N/m and 54.0 -> 55.5 mm, inplane_offset 4.65 -> 5.04 mm,
+# mount_height 258 -> 255.7 mm, and smaller moves (gap, angle, mobile_dx, mount_arm, crank_phase_lag, pitch spring).
+# Hovers at 5.87 Hz for 9.25 W (free-le-hinge 7.0 Hz / 12.7 W, free-hover 8.54 Hz / 16.7 W). The LE-HINGE notes below
+# are free-le-hinge's.
+bird = hummer
+
+world:
+    gravity    = [0, 0, -9.81]
+    # Stable timestep scales as scale^1.5 (spring-mass freq ~1/scale^1.5 as rod
+    # mass drops with scale^3). 0.50 ms holds at scale 1.0; at scale 0.4 that needs
+    # 0.50 * 0.4^1.5 ~ 0.13 ms or the full-size wing's aero diverges the rig.
+    timestep   = 0.13 ms
+    integrator = Euler
+    scale      = 0.4
+    meshdir    = assets/free-lowfreq      # free-le-hinge's wing.stl scaled: span x1.134, chord x1.041 (about the hinge-side edge)
+
+archetype strut C:
+    shape    = arc
+    radius   = 48.23931363603964 mm
+    stations = [5.8, 68.7, 111.3, 174.2] deg
+    width    = 6.0 mm
+    arc_rod  = { radius: 4.0 mm, mass: 10 g }
+    rung_rod = { radius: 2.0 mm, mass: 5 g }
+    symmetry sigma = reflect(stations: 1<->4, 2<->3 ; faces: A<->B)
+
+strut F = C { role: fixed,  plane: YZ }
+strut M = C { role: mobile, plane: XZ }
+
+arrange M relative_to F:
+    gap            = 30.26229092 mm
+    angle          = -0.08352341518 deg
+    mobile_dx      = 4.852428008 mm
+    inplane_offset = 5.042517886 mm
+
+placement:
+    mount_height   = 255.7097381 mm
+    lateral_offset = 36.03896412 mm
+
+tendons:
+    # damping 0.05 N s/m = fiber tendons (Dyneema/aramid, loss factor ~1.6% at 10 Hz); the seed's 0.5
+    # is elastomer-like and costs ~12% lift.
+    defaults { stiffness: 200 N/m, damping: 0.05, pretension: 0.827, width: 0.75 mm }
+    length = derived
+    generators under sigma:
+        M[1A] -- F[4B]
+        M[1A] -- F[3B]
+        M[1B] -- F[2B]
+        M[1B] -- F[1B]
+        M[2A] -- F[4B]
+        M[2B] -- F[1B]
+    # LE-HINGE: both sides take free-hover's L overrides (R_x = L_x), every stiffness x1.5, pretensions
+    # unchanged (the defaults line is unused: all 24 tendons are overridden). free-hover's net snaps
+    # through to a second equilibrium below ~7.5 Hz (the wing's mean stroke angle jumps +10 -> -27 deg,
+    # stroke 115 -> 30 deg, lift -> 0); its R-side overrides are the side that snaps (both sides on the R
+    # set collapse below 6 Hz, both on the L set do not). x1.5 holds the flapping pose (no snap) down to
+    # ~5 Hz, but the flapping is period-1 only above ~6.8 Hz (beat-to-beat lift spread < 1%), which sets
+    # the 7.0 Hz hover; x1.75-2.5 costs stroke without lowering that floor. Symmetric also leaves no
+    # roll moment to trim (free-hover's: ~7 mNm here).
+    overrides:
+        L_t1_to_t1_2 { stiffness: 340.4411 N/m, pretension: 0.754796 }
+        L_t4_2_to_t1 { stiffness: 312.6017 N/m, pretension: 0.646640 }
+        L_t1_to_t2_2 { stiffness: 476.3573 N/m, pretension: 0.651393 }
+        L_t4_2_to_t2 { stiffness: 537.9636 N/m, pretension: 0.819363 }
+        L_t1_2_to_t3_2 { stiffness: 272.4088 N/m, pretension: 0.678227 }
+        L_t4_to_t3 { stiffness: 234.4262 N/m, pretension: 1.023028 }
+        L_t1_2_to_t4_2 { stiffness: 394.5638 N/m, pretension: 0.774390 }
+        L_t4_to_t4 { stiffness: 227.6576 N/m, pretension: 0.775505 }
+        L_t2_to_t1_2 { stiffness: 211.2453 N/m, pretension: 0.787113 }
+        L_t3_2_to_t1 { stiffness: 579.6084 N/m, pretension: 0.682595 }
+        L_t2_2_to_t4_2 { stiffness: 234.8018 N/m, pretension: 0.960431 }
+        L_t3_to_t4 { stiffness: 262.1061 N/m, pretension: 1.185574 }
+        R_t1_to_t1_2 { stiffness: 340.4411 N/m, pretension: 0.754796 }
+        R_t4_2_to_t1 { stiffness: 312.6017 N/m, pretension: 0.646640 }
+        R_t1_to_t2_2 { stiffness: 476.3573 N/m, pretension: 0.651393 }
+        R_t4_2_to_t2 { stiffness: 537.9636 N/m, pretension: 0.819363 }
+        R_t1_2_to_t3_2 { stiffness: 272.4088 N/m, pretension: 0.678227 }
+        R_t4_to_t3 { stiffness: 234.4262 N/m, pretension: 1.023028 }
+        R_t1_2_to_t4_2 { stiffness: 394.5638 N/m, pretension: 0.774390 }
+        R_t4_to_t4 { stiffness: 227.6576 N/m, pretension: 0.775505 }
+        R_t2_to_t1_2 { stiffness: 211.2453 N/m, pretension: 0.787113 }
+        R_t3_2_to_t1 { stiffness: 579.6084 N/m, pretension: 0.682595 }
+        R_t2_2_to_t4_2 { stiffness: 234.8018 N/m, pretension: 0.960431 }
+        R_t3_to_t4 { stiffness: 262.1061 N/m, pretension: 1.185574 }
+
+
+motors:
+    # FREE-HOVER: level stroke plane (pitch 0; the seed has 20 deg of forward thrust built in), with a
+    # small down/up asymmetry from a 6 deg crank phase lag and a slightly longer t4
+    # throw (25 vs 22 mm).
+    disk { radius: 18.0 mm, crank_throw: 23.56285721 mm, tilt: 0.0 rad, pitch: -0.04799840186 deg, kv: 1.0, ctrl: [-120, 120],
+           solref: [0.02857142857142857, 1.0],
+           outboard: 30.625 mm,
+           foot_outset: 0.25 mm,
+           disk_dx: 0 mm, disk_dy: -20 mm }
+    drive M[1] and M[4]
+    attach_along_edge = -0.0004231729698 rad
+    attach_radius = 0.9494555314
+    crank_phase_lag = 6.239663677 deg
+    crank_throw_t4 = 27.1070118 mm
+    tendon_rest_length = 55.50747353 mm
+    tendon_stiffness  = 1111.390891 N/m
+    tendon_damping    = 1.0
+    control = control.tg
+    motor_direction = 1
+
+wing on M.midpoint:
+    rod_length = 18.0 mm
+    mount_arm  = 78.71511051 mm       # LE-HINGE: was 55. mount_arm moves the mesh along the wing's CHORD, so it
+                             # sets where the pitch hinge sits: x_rot 0.24-0.63 chord at 55 mm, 0.10-0.17
+                             # at 80 mm (0.05 at 90). Behind the leading edge the CoP balances the hinge at
+                             # AoA ~65 deg (CD/CL^1.5 = 1.64); near it the spring sets the AoA instead.
+    mesh       = wing.stl
+    pitch:
+        free_angle = 10.18311264 deg
+        stiffness  = 0.04972191607
+        damping    = 1e-5
+        initial    = 0.0 rad
+        range      = [-0.7, 0.7] rad
+        armature   = 0        # the wing's own pitch inertia (~4e-8 kg m^2) is in its body; 1e-6 was
+                              # 25x numerical padding and made the passive pitch bistable
+    aero:
+        blades      = 4

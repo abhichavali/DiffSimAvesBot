@@ -40,7 +40,8 @@ TWO_PI = 2 * math.pi
 class Cradle:
     """The released-from-rest start of hover.launch.release on the device (rest state + gains)."""
 
-    def __init__(self, bird: L.Bird, K: int, *, k_phi=L.K_PHI, body_inertia=None, **flight_kw):
+    def __init__(self, bird: L.Bird, K: int, *, k_phi=L.K_PHI, body_inertia=None, cradle_hz=1.5,
+                 **flight_kw):
         m = bird.model
         g0 = m.opt.gravity.copy()
         m.opt.gravity[:] = 0
@@ -53,7 +54,7 @@ class Cradle:
         theta0 = np.zeros(1 + 8 * K)
         self.fl = F.Flight(bird, rel, theta0, K, k_phi=k_phi, **flight_kw)
         self.bird = bird
-        M, I, ws = m.body_mass.sum(), flying.cradle_inertia(m) if body_inertia is None else body_inertia, 2 * math.pi * 1.5
+        M, I, ws = m.body_mass.sum(), flying.cradle_inertia(m) if body_inertia is None else body_inertia, 2 * math.pi * cradle_hz
         self.gains = (M * ws**2, 2 * 0.8 * M * ws, M * ws**3 / 4, I * ws**2, 2 * 0.8 * I * ws, I * ws**3 / 4)
 
     def n_steps(self, g) -> int:
@@ -62,9 +63,13 @@ class Cradle:
     def run(self, ar, theta, att, n_cradle: int, n_avg: int, n_max: int, v=None):
         """One cradle run (traceable): theta (1 + 8K), att (wxyz), ``v`` (3, traced; None = hover): a MOVING cradle,
         hover.launch.release(v=...): the free joints start at linear velocity v and the cradle error is
-        strobe - [v t, 0, v, 0]. Returns (mean cradle wrench (6), final carry, com_ref, q_ref, phi, crank stats (3) =
-        [mean net crank power, mean motoring power (sum over cranks of max(0, force x velocity)) [W], peak |crank force|]
-        over the same last ``n_avg`` wingbeats)."""
+        strobe - [v t, 0, v, 0]. Returns (mean cradle wrench (6), final carry, com_ref, q_ref, phi, stats (5) =
+        [mean net crank power, mean motoring power (sum over cranks of max(0, force x velocity)) [W], peak |crank force|,
+        body-rate spread = |std over wingbeats of the strobed world angular velocity| [rad/s], stroke range = the range of
+        the left wing's unwrapped stroke angle [rad]] over the same last ``n_avg`` wingbeats). The spread is ~0.01-0.2
+        rad/s on a period-1 orbit and > ~1 when the flapping is aperiodic (finding 2026-10-27-free-lowfreq-search). The
+        stroke range is the peak-to-peak stroke of a flapping wing and n_avg x 2 pi for a wing that goes round the shoulder
+        (the rotor a search finds when nothing checks the stroke: finding 2026-11-29-free-mini-redesign)."""
         S = self.fl.static
         kp, kd, ki, kr, krd, kri = self.gains
         af, dt = S.af, S.dt
@@ -90,6 +95,7 @@ class Cradle:
         cq = jnp.asarray(S.crank_qadr, jnp.int32)
         gear = jnp.asarray(S.crank_gear, ft)
         q0c = q0 * jnp.array([1.0, -1.0, -1.0, -1.0], ft)
+        wing = mujoco.mj_name2id(self.bird.model, mujoco.mjtObj.mjOBJ_BODY, "L_wing")     # -1: no plate wing (eagle)
 
         def strobe(dx):
             q, v = S.qadr, S.vadr
@@ -137,19 +143,32 @@ class Cradle:
             rec = k >= acc_from
             acc_n = acc + jnp.where(rec, jnp.concatenate([Fc, Tc]), 0.0)
             f_c, pm = dx2.actuator_force[crank], dx2.actuator_force[crank] * dx2.actuator_velocity[crank]
-            cs_n = jnp.where(rec, jnp.stack([cs[0] + pm.sum(), cs[1] + jnp.maximum(pm, 0.0).sum(),
-                                             jnp.maximum(cs[2], jnp.abs(f_c).max())]), cs)
+            beat = rec & (jnp.mod(k, n) == 0)                 # a wingbeat boundary: s is the strobed state
+            if wing >= 0:                                     # stroke angle: the span axis' azimuth in the body frame
+                span = dx.xmat[af].T @ dx.xmat[wing][:, 2]
+                az = jnp.arctan2(span[0], span[1])
+                cum = cs[10] + jnp.mod(az - cs[9] + jnp.pi, TWO_PI) - jnp.pi
+                sk = jnp.where(k == acc_from, jnp.stack([az, 0.0 * az, 0.0 * az, 0.0 * az]),
+                               jnp.stack([az, cum, jnp.minimum(cs[11], cum), jnp.maximum(cs[12], cum)]))
+            else:
+                sk = cs[9:13]
+            cs_n = jnp.where(rec, jnp.concatenate([jnp.stack([cs[0] + pm.sum(), cs[1] + jnp.maximum(pm, 0.0).sum(),
+                                                              jnp.maximum(cs[2], jnp.abs(f_c).max())]),
+                                                   cs[3:6] + jnp.where(beat, s[9:12], 0.0),
+                                                   cs[6:9] + jnp.where(beat, s[9:12] ** 2, 0.0), sk]), cs)
             new = (nc, buf, tot, iE_n, acc_n, cs_n)
             out = jax.tree_util.tree_map(lambda x, y: jnp.where(active, x, y), new, carry)
             return rollout.match_dtypes(out, carry), None
 
         z = lambda *sh: jnp.zeros(sh, ft)
-        carry0 = (c._replace(dx=dx), z(n_max, 12), z(12), z(6), z(6), z(3))
+        carry0 = (c._replace(dx=dx), z(n_max, 12), z(12), z(6), z(6), z(13))
         (c, _, _, _, acc, cs), _ = jax.lax.scan(step, carry0, jnp.arange(n_cradle * n_max))
         dx = F.forward(ar, c.dx.replace(xfrc_applied=jnp.zeros_like(c.dx.xfrc_applied)))
         wrench = acc / (n_avg * n).astype(ft)
         phi = jnp.mod(total.astype(ft) * (w_f * dt), TWO_PI)
-        stats = jnp.stack([cs[0] / (n_avg * n).astype(ft), cs[1] / (n_avg * n).astype(ft), cs[2]])
+        nb = jnp.asarray(n_avg, ft)
+        w_std = jnp.linalg.norm(jnp.sqrt(jnp.maximum(cs[6:9] / nb - (cs[3:6] / nb) ** 2, 0.0)))
+        stats = jnp.stack([cs[0] / (n_avg * n).astype(ft), cs[1] / (n_avg * n).astype(ft), cs[2], w_std, cs[12] - cs[11]])
         return wrench, c._replace(dx=dx), dx.subtree_com[0], dx.xquat[af], phi, stats
 
     def wrenches(self, thetas, atts, *, n_cradle=16, n_avg=8, chunk=None, vels=None):

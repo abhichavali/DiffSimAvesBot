@@ -1,0 +1,45 @@
+# Command-following flight control (HOVER / FWD / REV / UP / DOWN; hover.command.LiveCommand).
+# Drive + trim = designs/hummer/free-lowtorque/control.tg; policy = opt/runs_cmd/lt2/policy.npz (opt/hover_cmd.py learn), exported by
+# opt/hover_cmd.py export. Envelope (m/s): FWD 0.5, REV 0.6, UP 0.35, DOWN 0.6.
+# Fly it: src/view_free_hover.py --control designs/hummer/free-lowtorque/command.tg [--sensors]; or the GUI's Viewer tab.
+bird = hummer
+harmonics = 3
+fundamental_frequency = 5.4338418407 Hz
+a0 = 34.1418352152
+a_1 = 0
+a_2 = 0
+a_3 = 0
+b_1 = 0
+b_2 = 0
+b_3 = 0
+# per-crank harmonics [rad/s] (the shared a_n/b_n above are unused by this file)
+a_1.L_t1 = -0.5930726892
+a_2.L_t1 = -0.4445926499
+a_3.L_t1 = -0.5512053369
+b_1.L_t1 = -0.5174598465
+b_2.L_t1 = -1.612497255
+b_3.L_t1 = -3.386432747
+a_1.L_t4 = 2.125827672
+a_2.L_t4 = 0.0001890073194
+a_3.L_t4 = -0.6584154912
+b_1.L_t4 = 4.237535463
+b_2.L_t4 = 3.188476341
+b_3.L_t4 = 2.379490799
+a_1.R_t1 = -0.76923888
+a_2.R_t1 = -0.501995011
+a_3.R_t1 = -0.7268941011
+b_1.R_t1 = -0.1027860987
+b_2.R_t1 = -1.407398853
+b_3.R_t1 = -3.621569735
+a_1.R_t4 = 2.042343998
+a_2.R_t4 = -0.243513325
+a_3.R_t4 = -0.4370979213
+b_1.R_t4 = 4.414859045
+b_2.R_t4 = 2.820282744
+b_3.R_t4 = 2.299486218
+# free-flight policy (hover.policy)
+hover_attitude = 0.995131218579 -0.000272153351958 0.0985528200331 0.00106085127225
+phase_lock = 20
+cradle_hz = 0.988
+command_loop = command_policy.npz
+command_observer = command_observer.npz

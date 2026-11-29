@@ -34,11 +34,12 @@ def attitude(att0, tilt):
 
 
 def cradle_wrench(args):
-    x, att0, K, tg, control, k_phi = args
+    x, att0, K, tg, control, k_phi, cradle_hz = args
     try:
         bird = L.load_bird(tg, control=control)
         nt = 1 + 8 * K
-        return L.release(bird, x[:nt], attitude(att0, x[nt:]), K, n_cradle=16, n_avg=8, k_phi=k_phi).cradle_wrench
+        return L.release(bird, x[:nt], attitude(att0, x[nt:]), K, n_cradle=16, n_avg=8, k_phi=k_phi,
+                         cradle_hz=cradle_hz).cradle_wrench
     except FloatingPointError:
         return None
 
@@ -59,7 +60,7 @@ def main():
     J = None
     with Pool(os.cpu_count()) as pool:
         for it in range(a.iters):
-            common = (att0, K, a.tg, a.control, fp.phase_lock)
+            common = (att0, K, a.tg, a.control, fp.phase_lock, fp.cradle_hz)
             out = pool.map(cradle_wrench, [(x, *common)] + [(x + s * np.eye(len(x))[j] * sg, *common)
                                                           for j, s in enumerate(steps) for sg in (1, -1)])
             w = out[0]
@@ -75,7 +76,7 @@ def main():
             x = x - np.linalg.pinv(J) @ (w * SCALE)
     write_flight_control(a.out, a0=fp.control.a0 * math.exp(x[0]), depth_a=x[1:1 + 4 * K].reshape(4, K),
                          depth_b=x[1 + 4 * K:nt].reshape(4, K), attitude=attitude(att0, x[nt:]),
-                         phase_lock=fp.phase_lock, bird=fp.control.bird,
+                         phase_lock=fp.phase_lock, bird=fp.control.bird, cradle_hz=fp.cradle_hz,
                          header=f"Trimmed by hover.trim from {a.control.name}: the launch cradle carries "
                                 f"{np.abs(w[:3]).max() * 1e3:.2f} mN / {np.abs(w[3:]).max() * 1e3:.3f} mNm.")
     if a.jacobian is not None and J is not None:

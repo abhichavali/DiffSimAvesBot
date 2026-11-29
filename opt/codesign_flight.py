@@ -51,13 +51,18 @@ GEOM = ("placement.mount_height", "placement.lateral_offset", "arrange.gap", "ar
 # Gene bounds; default +-0.35 (log-factor) or +-3 (additive: x 0.1 rad / 5 deg / 5 mm). The crank pins stay past the
 # 18 mm disk rim (a pin inside it drops the rigid arm: another model shape) and attach_radius is a 0..1 fraction.
 BOUNDS = {"motors.attach_radius": (-0.7, 0.0), "motors.disk.crank_throw": (-0.15, 0.35),
-          "motors.crank_throw_t4": (-0.25, 0.35)}
+          "motors.crank_throw_t4": (-0.25, 0.35), "placement.payload_drop": (-1.0, 0.2)}
 # attach_radius < 1 adds a rigid bridging rod (4 more geoms: another model shape), so every candidate, the base too,
 # searches from 0.999 (a ~0.03 mm rod) and keeps the rod.
 BASE = {"motors.attach_radius": 0.999}
 # Gene step scale. Lift peaks sharply in mount_height (CPU cradle at the base trim: +-6% = +-15 mm costs 0.55 / 0.93 of
 # the weight in Fz, and +-4 mNm pitch; every other gene at +-6% leaves a trimmable residual), so it moves 10x finer.
 GENE_SCALE = {"placement.mount_height": 0.1}
+# Additive genes with a non-zero base, in the .tg literal's unit per gene unit: the battery height has to be able to
+# cross the shoulder line (payload_drop 60 mm -> negative), which a log-factor cannot do.
+ADDITIVE = {"placement.payload_drop": 100.0}
+OBJ_LABEL = {"wpn": "W/N", "peak": "peak mNm", "envelope_peak": "envelope peak mNm"}
+OBJ_KEY = {"wpn": "hover_W_per_N", "peak": "hover_peak_mNm", "envelope_peak": "envelope_peak_mNm"}
 G_BOX = (-0.5, 0.2)      # crank speed log-factor. Fast forward trims slow the crank (at -0.2 every 1.2 m/s trim hit the
                          # bound): the scan length follows each call's slowest crank, in 100-step buckets (few compiles)
 
@@ -132,7 +137,8 @@ class Space:
 
     def values(self, gg, tp) -> dict:
         from evolve_codesign import geom_value
-        out = {n: geom_value(BASE.get(n, self.by[n].number), float(v) * GENE_SCALE.get(n, 1.0), self.by[n].unit)
+        out = {n: self.by[n].number + float(v) * ADDITIVE[n] if n in ADDITIVE else
+               geom_value(min(BASE.get(n, self.by[n].number), self.by[n].number), float(v) * GENE_SCALE.get(n, 1.0), self.by[n].unit)
                for n, v in zip(self.geom, gg)}
         n = len(self.pairs)
         for i, s in enumerate(self.pairs):
@@ -174,10 +180,25 @@ def main(argv=None):
     ap.add_argument("--tilt-max-deg", type=float, default=25.0)
     ap.add_argument("--yaw-max-deg", type=float, default=10.0)
     ap.add_argument("--torque-cap", type=float, default=1.5, help="x the base design's hover peak crank torque")
+    ap.add_argument("--objective", choices=("wpn", "peak", "envelope_peak"), default="wpn",
+                    help="first objective: hover motoring power per weight [W/N], hover peak crank torque [mNm], or the "
+                    "worst peak crank torque over the flight envelope (hover and every feasible ladder speed) [mNm]")
+    ap.add_argument("--g-max", type=float, default=G_BOX[1], help="upper bound of the crank speed log-factor (fast "
+                    "cruise trims speed the crank up: ~0.45 at 5 m/s on the free-lowtorque line)")
+    ap.add_argument("--w-std-max", type=float, default=0.0, help="periodicity gate on every trim (hover and ladder): the "
+                    "cradle's per-wingbeat body-rate spread [rad/s] (0 = off; ~0.3 separates flyers from aperiodic birds)")
+    ap.add_argument("--stroke-max-deg", type=float, default=0.0, help="flapping gate on every trim: the range of the left "
+                    "wing's unwrapped stroke angle over the scored wingbeats [deg] (0 = off). A wing that goes round the "
+                    "shoulder (a rotor: the model's tendons pass through each other) reads n_avg x 360")
     ap.add_argument("--tendon-lr", type=float, default=0.01, help="max log-factor change per generation (0: frozen tendons)")
+    ap.add_argument("--trim-dirs", choices=("full", "reduced"), default="full", help="trim finite differences along every "
+                    "component of x (full) or only crank speed, body pitch about the lateral axis and the start control's "
+                    "harmonic pattern (reduced: 7 runs per candidate instead of 3 + 2 NX; needs --tendon-lr 0)")
     ap.add_argument("--iterations", type=int, default=8, help="solver iterations (opt/hover_cmd.py's: the vmapped solver "
                     "loop runs as long as its slowest lane, so the model's 100 lets one unstable run stall the batch)")
     ap.add_argument("--dt-ms", type=float, default=0.13)
+    ap.add_argument("--scan-bucket", type=int, default=100, help="scan length rounding [steps]: every new length recompiles "
+                    "(~30 s); coarser buckets trade padded steps for fewer compiles")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--resume", action="store_true")
     a = ap.parse_args(argv)
@@ -206,7 +227,19 @@ def main(argv=None):
     TOL = np.r_[np.full(3, a.tol), np.full(3, a.tol_moment)]          # residual units: w * SCALE / TOL
     M = a.pop
     ang_box = np.radians([a.tilt_max_deg, a.tilt_max_deg, a.yaw_max_deg])
+    g_box = (G_BOX[0], a.g_max)
     e_f = forward_axis(att0)
+    if a.trim_dirs == "reduced":                                # FD only along g, body pitch and the harmonic pattern: they
+        assert a.tendon_lr == 0, "--trim-dirs reduced needs --tendon-lr 0 (the tendon step uses the full Jacobian)"
+        DIRS = np.zeros((3, NX)); DIRS[0, 0] = 1.0                # zero forward / vertical force and pitch moment of a
+        DIRS[1, nt:nt + 2] = np.cross([0.0, 0.0, 1.0], e_f)[:2]   # symmetric bird (lateral residuals stay ~0)
+        DIRS[2, 1:nt] = fp.theta[1:] / max(np.abs(fp.theta[1:]).max(), 1e-9)
+        STEP_D = np.array([0.01, 0.02, 0.02])
+        E = np.zeros((6, NX)); E[0::2], E[1::2] = STEP_D[:, None] * DIRS, -STEP_D[:, None] * DIRS
+        R = 1 + 2 * len(DIRS)
+        assert abs(e_f[0]) > 0.99, "--trim-dirs reduced assumes the forward axis is world +-x"
+        TOL = TOL * np.r_[1.0, 10.0, 1.0, 10.0, 1.0, 10.0]          # lateral force, roll, yaw: no direction trims them;
+                                                                   # sub-mNm residues the closed loop absorbs
     rng = np.random.default_rng(a.seed)
     arch = (a.out / "archive.jsonl").open("a")
 
@@ -215,9 +248,12 @@ def main(argv=None):
         d = a.out / "cands" / f"{cid:05d}"
         d.mkdir(parents=True, exist_ok=True)
         (d / "shoulder.tg").write_text(space.tg_text(gg, tp))
-        shutil.copy(a.control, d / "control.tg")
+        # open loop: the base closed_loop MLP belongs to the base morphology (and its npz is not copied here)
+        (d / "control.tg").write_text("".join(ln for ln in Path(a.control).read_text().splitlines(True)
+                                              if not ln.lstrip().startswith("closed_loop")))
         bird = L.load_bird(d / "shoulder.tg", control=a.control, dt_ms=a.dt_ms)
-        return d, MCR.Cradle(bird, K, k_phi=fp.phase_lock, solver_iterations=a.iterations, ls_iterations=8, disable_contact=True)
+        return d, MCR.Cradle(bird, K, k_phi=fp.phase_lock, cradle_hz=fp.cradle_hz, solver_iterations=a.iterations, ls_iterations=8,
+                                       disable_contact=True)
 
     def compatible(cr, cr0):
         """Same trace (Static, aero config, array shapes) as the reference: then cr0's compiled run serves cr."""
@@ -307,8 +343,8 @@ def main(argv=None):
                 + (f" | unconverged: med |F| {np.round(np.median(np.abs(acc['w'][bad, :3]), 0) * a.tol, 3).tolist()} W_b, med |M| "
                    f"{np.round(np.median(np.abs(acc['w'][bad, 3:]), 0) * a.tol_moment, 3).tolist()} mNm, g {np.round(acc['x'][bad, 0], 3).tolist()}"
                    if bad.any() else ""))
-            if it == iters:
-                break
+            if it == iters or (a.trim_dirs == "reduced" and it >= 1 and alive.any() and ok.sum() == alive.sum()):
+                break                                   # reduced: no null-space walk left once all converged
             x = acc["x"].copy()
             for m in np.flatnonzero(alive):
                 J, r = acc["Jz"][m], acc["w"][m]
@@ -319,8 +355,8 @@ def main(argv=None):
                     d = -(g - np.linalg.pinv(J) @ (J @ g))
                     if np.abs(d).max() > 0:
                         dz += a.eta * d / np.abs(d).max()
-                x[m] += np.clip(dz, -a.trust, a.trust) * STEP
-                x[m, 0] = np.clip(x[m, 0], *G_BOX)
+                x[m] += (np.clip(dz, -a.trust, a.trust) * STEP_D) @ DIRS if a.trim_dirs == "reduced" else np.clip(dz, -a.trust, a.trust) * STEP
+                x[m, 0] = np.clip(x[m, 0], *g_box)
                 x[m, nt:] = np.clip(x[m, nt:], -ang_box, ang_box)
         return dict(**acc, alive=alive)
 
@@ -376,7 +412,7 @@ def main(argv=None):
                                                    in_axes=(0, None, 0, 0, 0))))
                 return fns[n_max]
 
-            scan_len = lambda g: int(math.ceil(cr0.n_steps(float(np.min(g))) / 100.0) * 100)   # the call's slowest crank
+            scan_len = lambda g: int(math.ceil(cr0.n_steps(float(np.min(g))) / a.scan_bucket) * a.scan_bucket)   # slowest crank
             ev = lambda g, *args: compiled(scan_len(g))[0](*args)
             jac = lambda g, *args: compiled(scan_len(g))[1](*args)
 
@@ -387,7 +423,9 @@ def main(argv=None):
                 log(f"WARNING: the base design did not converge at hover (residual {h['res'][0]:.4f}); its peak sets the cap anyway")
             tau_cap = a.torque_cap * float(h["stats"][0, 2])
             log(f"torque cap {tau_cap * 1e3:.1f} mNm = {a.torque_cap} x the base hover peak")
-        feas = h["alive"] & (h["res"] <= 1.0) & (h["stats"][:, 2] <= tau_cap)
+        periodic = lambda st: ((st[:, 3] <= a.w_std_max if a.w_std_max > 0 else np.ones(len(st), bool))
+                               & (st[:, 4] <= math.radians(a.stroke_max_deg) if a.stroke_max_deg > 0 else np.ones(len(st), bool)))
+        feas = h["alive"] & (h["res"] <= 1.0) & (h["stats"][:, 2] <= tau_cap) & periodic(h["stats"])
         cells = [dict(v=0.0, x=h["x"].copy(), stats=h["stats"].copy(), res=h["res"].copy(), Jz=h["Jz"], gz=h["gz"], feas=feas.copy())]
         vmax, top = np.zeros(M), np.zeros(M, int)
         live = feas.copy()
@@ -396,15 +434,18 @@ def main(argv=None):
                 break
             xp = cells[-1]["x"]
             x0 = xp + (xp - cells[-2]["x"]) * (v - cells[-1]["v"]) / (cells[-1]["v"] - cells[-2]["v"]) if s >= 1 else xp.copy()
-            x0[:, 0] = np.clip(x0[:, 0], *G_BOX)
+            x0[:, 0] = np.clip(x0[:, 0], *g_box)
             x0[:, nt:] = np.clip(x0[:, nt:], -ang_box, ang_box)
             o = trim(ar, x0, v * np.tile(e_f, (M, 1)), a.stage_iters, live, f"v {v:.2f}")
-            ok = live & o["alive"] & (o["res"] <= 1.0) & (o["stats"][:, 2] <= tau_cap)
+            ok = live & o["alive"] & (o["res"] <= 1.0) & (o["stats"][:, 2] <= tau_cap) & periodic(o["stats"])
             cells.append(dict(v=v, x=o["x"], stats=o["stats"], res=o["res"], Jz=o["Jz"], gz=o["gz"], feas=ok))
             vmax[ok], top[ok] = v, len(cells) - 1
             live = ok
         W_N = np.array([k.get("weight_N", np.nan) for k in kids])
-        F = np.stack([np.where(feas, h["stats"][:, 1] / W_N, np.inf), np.where(feas, -vmax, np.inf)], 1)
+        upto = np.arange(len(cells))[None, :] <= top[:, None]          # hover .. the last feasible speed
+        f0 = {"peak": h["stats"][:, 2] * 1e3, "wpn": h["stats"][:, 1] / W_N,
+              "envelope_peak": np.where(upto, np.stack([c["stats"][:, 2] for c in cells], 1), -np.inf).max(1) * 1e3}[a.objective]
+        F = np.stack([np.where(feas, f0, np.inf), np.where(feas, -vmax, np.inf)], 1)
 
         # ---------------------------------------------------------------- records
         for m, k in enumerate(kids):
@@ -412,9 +453,11 @@ def main(argv=None):
             rec = dict(gen=gen, id=k["id"], parent=k.get("parent"), ok=k["ok"], weight_N=k.get("weight_N"),
                        genes=dict(zip(space.geom, np.round(k["gg"], 5).tolist())), tendons=np.round(tp, 5).tolist(),
                        values={n: v_ for n, v_ in space.values(k["gg"], tp).items() if n in space.geom},
-                       hover_W_per_N=float(F[m, 0]), v_max=float(vmax[m]),
+                       hover_W_per_N=float(h["stats"][m, 1] / W_N[m]) if feas[m] else float("inf"),
+                       hover_peak_mNm=float(h["stats"][m, 2] * 1e3), hover_w_std=float(h["stats"][m, 3]), hover_stroke_deg=float(np.degrees(h["stats"][m, 4])), objective=float(F[m, 0]),
+                       v_max=float(vmax[m]),
                        ladder=[dict(v=c["v"], feasible=bool(c["feas"][m]), res=float(c["res"][m]), P_net=float(c["stats"][m, 0]),
-                                    P_mot=float(c["stats"][m, 1]), peak_Nm=float(c["stats"][m, 2]), g=float(c["x"][m, 0]),
+                                    P_mot=float(c["stats"][m, 1]), peak_Nm=float(c["stats"][m, 2]), w_std=float(c["stats"][m, 3]), g=float(c["x"][m, 0]),
                                     tilt_deg=np.degrees(c["x"][m, nt:]).round(2).tolist()) for c in cells],
                        x_hover=np.round(h["x"][m], 6).tolist(), w_hover_over_tol=np.round(h["w"][m], 4).tolist())
             arch.write(json.dumps(rec) + "\n")
@@ -422,10 +465,10 @@ def main(argv=None):
                 x = h["x"][m]
                 write_flight_control(k["dir"] / "control_trimmed.tg", a0=fp.control.a0 * math.exp(x[0]),
                                      depth_a=x[1:1 + 4 * K].reshape(4, K), depth_b=x[1 + 4 * K:nt].reshape(4, K),
-                                     attitude=MCR.attitude3(att0, x[nt:]), phase_lock=fp.phase_lock, bird=fp.control.bird,
+                                     attitude=MCR.attitude3(att0, x[nt:]), phase_lock=fp.phase_lock, bird=fp.control.bird, cradle_hz=fp.cradle_hz,
                                      header=f"Min-power hover trim (opt/codesign_flight.py gen {gen}): residual {h['res'][m]:.4f}.")
         arch.flush()
-        log(f"gen {gen}: W/N {np.round(F[:, 0], 3).tolist()} | V_max {vmax.tolist()}")
+        log(f"gen {gen}: {OBJ_LABEL[a.objective]} {np.round(F[:, 0], 3).tolist()} | V_max {vmax.tolist()}")
 
         # ---------------------------------------------------------------- tendons: one MGDA step along the implicit gradient
         rk = nd_rank(F)
@@ -477,11 +520,11 @@ def main(argv=None):
         front = [p_ for p_, r in zip(parents, nd_rank(np.array([p_["F"] for p_ in parents]))) if r == 0 and np.isfinite(p_["F"]).all()]
         js = lambda p_: {**p_, "F": [float(x) for x in p_["F"]], "gg": [float(x) for x in p_["gg"]], "x_h": [float(x) for x in p_["x_h"]]}
         (a.out / "front.json").write_text(json.dumps([{**js(p_), "dir": str(a.out / "cands" / f"{p_['id']:05d}"),
-                                                       "hover_W_per_N": float(p_["F"][0]), "v_max": -float(p_["F"][1])} for p_ in front], indent=1))
+                                                       OBJ_KEY[a.objective]: float(p_["F"][0]), "v_max": -float(p_["F"][1])} for p_ in front], indent=1))
         st_path.write_text(json.dumps(dict(gen=gen, parents=[js(p_) for p_ in parents], tendons=tp.tolist(), sigma=sigma,
                                            tau_cap=tau_cap, next_id=next_id, args={k_: str(v_) for k_, v_ in vars(a).items()})))
         log(f"gen {gen} done in {time.time() - t_gen:.0f} s | front: " +
-            ", ".join(f"#{p_['id']} {p_['F'][0]:.3f} W/N @ {-p_['F'][1]:.1f} m/s" for p_ in front))
+            ", ".join(f"#{p_['id']} {p_['F'][0]:.3f} {OBJ_LABEL[a.objective]} @ {-p_['F'][1]:.2f} m/s" for p_ in front))
 
 
 if __name__ == "__main__":

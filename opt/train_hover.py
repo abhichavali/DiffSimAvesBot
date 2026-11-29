@@ -46,7 +46,7 @@ def main():
     fp = load_flight_policy(a.control)
     bird = L.load_bird(a.tg, control=a.control)
     t0 = time.time()
-    rel = L.release(bird, fp.theta, fp.attitude, fp.K, k_phi=fp.phase_lock)
+    rel = L.release(bird, fp.theta, fp.attitude, fp.K, k_phi=fp.phase_lock, cradle_hz=fp.cradle_hz)
     env = E.make(bird, rel, fp.theta, fp.K)
     print(f"[hover] released in {time.time()-t0:.1f}s; {env.n_step} steps/wingbeat, dt {env.dt*1e3:.5f} ms, "
           f"device {jax.devices()[0]}", flush=True)

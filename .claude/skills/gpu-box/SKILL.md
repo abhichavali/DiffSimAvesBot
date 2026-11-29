@@ -21,6 +21,10 @@ yes | vastai destroy instance <ID>                             # ask the user fi
 
 - Test the direct endpoint (`vastai ssh-url`) and the `sshN.vast.ai` proxy: usually only
   one works.
+- If neither endpoint answers (direct port times out, the proxy closes at `kex_exchange_identification`) but the
+  box runs, its Jupyter server still answers through a Cloudflare tunnel: `opt/vast_jx.py` runs commands and moves
+  files over the Jupyter API (docstring: where the URL and token come from). Upload the repo tarball with `--put`.
+- Renting needs the user's go-ahead (Claude Code's auto mode blocks `vastai create`); destroy boxes when done.
 - The local `vastai` API key can be stale (404). The box has a working one in its
   environment: run `vastai` there with `--api-key $CONTAINER_API_KEY`.
 - Iterate on a cheap box (~$0.10-0.30/h); rent the big one only for the confirmed run.

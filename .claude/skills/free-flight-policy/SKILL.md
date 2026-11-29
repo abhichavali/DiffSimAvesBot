@@ -37,7 +37,9 @@ On top of a plain control file: `a_<n>.<crank>` / `b_<n>.<crank>` (absolute rad/
 `L_t1 L_t4 R_t1 R_t4`), `hover_attitude = w x y z` (release attitude, the ~21 deg hover
 tilt), `phase_lock = 20` (1/s), `closed_loop = <file>.npz` (relative to the `.tg`; omit =
 open loop), or `command_loop = <policy>.npz` (+ optional `command_observer = <lqg>.npz`) for command flight
-(see "Command flight"). `a0` must equal `2 pi fundamental_frequency` (checked on load). Read/write
+(see "Command flight"), or `cruise_schedule = <table>.npz` for hover -> cruise (see "Cruise"), and optionally `cradle_hz = <Hz>` (launch-cradle bandwidth, default 1.5: set it to
+~flap frequency / 5.5 for a bird flapping below ~7 Hz, or the cradle rings and corrupts the trim; finding
+`2026-10-26-launch-cradle-rings-slow-birds`). `a0` must equal `2 pi fundamental_frequency` (checked on load). Read/write
 with `load_flight_policy` / `write_flight_control`, never by hand-editing numbers.
 
 ## On the GPU (primary): `opt/hover_gpu.py`
@@ -78,7 +80,7 @@ uv run python opt/verify_hover.py --tg $T --control $D/control.tg               
 
 - **Trim** starts from an existing flight control (it needs `hover_attitude`); Gauss-Newton
   on theta + 2 tilt angles until the cradle carries < 0.5 mN / 0.02 mNm (`--iters`,
-  default 6). It writes the open loop only: the old `closed_loop` is dropped on purpose.
+  default 6). It writes the open loop only: the old `closed_loop` is dropped on purpose (`cradle_hz` is kept).
   "base rollout unstable" = the starting control can't even settle in the cradle.
 - **LQR** prints open-loop |eig| (max > 1 is normal) and closed-loop |eig| (all must be
   < 1; ~0.65 max today). Weights: `hover.lqr.lqr` (tolerances 2 cm, 0.05 rad, 0.1 m/s,
@@ -187,11 +189,39 @@ uv run pytest -q tests/test_hover_command.py    # incl. live (streaming) == eval
 - The learn stage is not bit-reproducible (float32 ILC): check a new run's gates, don't assume them.
 - `--preset fast` reads `designs/hummer/free-hover/command_trims.npz`: after any change to the bird re-measure it
   (`trims`, above) before the learn; `trims --seed-trims <old trims.npz>` replays the old solve's starting points.
+- Another bird (`--tg/--control` before the subcommand): spell out `--preset fast`'s flags without its `--ff-trims`,
+  keep V_op inside the first pass's envelope and fly one tilt map (`--tilt-maps 15`); with `5 15` the smallest-envelope
+  rule picks the 5-deg map and every V_op flight is lost (free-lowtorque run lt1: 0% survival; lt2 with these fixes:
+  100%, `opt/cruise/box_cmd2.sh`). Export with `--sensor-lqr <the design's lqr.npz>` (the default is free-hover's).
 - Crank cost: quote `torque`'s `peak_all` (every step) next to the smooth peak. The policy changes its input once per
   wingbeat and the cranks are unlimited kv-1 velocity servos, so every input step is a one-step torque impulse (largest
   at command changes); `--limit` shows whether the flight needs it.
 - The P sensor variant flies the servo gain solved on the policy's regressed climb model (`--p-gain auto`, also what
   `export` stores): with the hover-model gain it loses ~35% of flights in UP 0.5 climbs.
+
+## Cruise (hover -> forward / reverse / climb / descent -> hover): `hover.cruise`, `opt/cruise/schedule.py`
+
+A speed-scheduled per-wingbeat LQR: one moving-cradle trim + LQR per ladder speed, interpolated at the commanded
+speed every wingbeat while the speed ramps (0.5 m/s^2). free-fast's `cruise.tg` + `cruise_schedule.npz` go 5 m/s forward, 2 reverse,
+2 up, 1.5 down, one axis at a time (findings `2026-11-02-free-fast-hover-to-cruise`, `2026-11-02-free-fast-arrow-key-flight`). For another bird, or after any change to this one (CPU, ~2 h on a laptop):
+
+```bash
+D=designs/hummer/<bird>; export PYTHONPATH=src DT_MS=0.065 N_AVG=16 ITERS=8 PITCH_STEP=0.1
+uv run python opt/cruise/cruise.py $D/shoulder.tg $D/control.tg 0 0.25 0.5 ... 2.0 2.5 3.0 3.25 ... 5.0 --u0 0,0,1 --out lad.json
+uv run python opt/cruise/cruise.py $D/shoulder.tg $D/control.tg -0.25 -0.5 ... -2.0 --u0 <hover row> --out rev.json     # reverse
+AXIS=z uv run python opt/cruise/cruise.py $D/shoulder.tg $D/control.tg 0.25 ... 2.0 --u0 <hover row> --out up.json     # climb
+AXIS=z uv run python opt/cruise/cruise.py $D/shoulder.tg $D/control.tg -0.25 ... -1.5 --u0 <hover row> --out down.json # descent
+uv run python opt/cruise/schedule.py build $D/shoulder.tg $D/control.tg lad.json rev.json up.json down.json --out sched.npz     # resumable
+uv run python opt/cruise/schedule.py fly $D/shoulder.tg $D/control.tg sched.npz --v 5 [--pushes] [--limit 0.2]
+uv run python opt/cruise/schedule.py fly $D/shoulder.tg $D/control.tg sched.npz --keys 400 --seed 0 --limit 0.2       # random arrow keys
+uv run python opt/cruise/schedule.py export $D/control.tg sched.npz $D                               # cruise.tg
+```
+
+- Warm-start the ladder from hover in 0.25 m/s steps (pitch climbs ~7 deg per step below 2 m/s); a cold start at
+  3+ m/s diverges. Speeds whose trim fails do not go in the table: the ramp would interpolate across the gap.
+- The table is built at one dt (`dt_ms` in the npz; the viewer flies at it): fast flow needs <= 0.065 ms.
+- Quote the all-steps peak next to the smooth one and check `--limit`: the crank speed changes every wingbeat
+  of a ramp, so the wingbeat-boundary impulses are larger than in hover.
 
 ## Watch it
 
@@ -200,14 +230,17 @@ uv run pytest -q tests/test_hover_command.py    # incl. live (streaming) == eval
 Viewer tab. Keys: P = random push, O = toggle the closed loop. A command control
 (`--control designs/hummer/free-hover/command.tg [--sensors]`), seen side-on: hold Right / Left = forward / back, hold Up / Down = climb / descend (combine for a diagonal), release = hover, Home = hover, + / - = speed; hold-to-move needs pynput (macOS: allow Input Monitoring), else each tap toggles. A diagonal flies each
 axis at 1/sqrt(2) of the speed (not in the random-command evaluation). The GUI's Viewer tab has buttons + a speed
-slider (it pipes `--stdin` lines).
+slider (it pipes `--stdin` lines). A cruise control (`--tg designs/hummer/free-fast/shoulder.tg --control
+designs/hummer/free-fast/cruise.tg`): hold an arrow = accelerate that way, release = slow down to hover, a new direction goes through hover first,
++ / - = top forward speed in 0.5 m/s steps; the overlay shows commanded vs flown velocity, flap frequency and body pitch.
 
 ## What does not work (don't repeat)
 
 - **BPTT through MJX** (`opt/train_hover.py`, `hover.env`): with `iterations=1` over 4-8
   wingbeats the gradients reached 1e5-7e8 and diverged, from scratch and from the LQR.
   One-wingbeat `jacfwd` with the full solver does match CPU finite differences (B cosine
-  0.978), so MJX can build the linear model; long-horizon learning cannot.
+  0.978), so MJX can build the linear model. Forward mode through the exact `hover.mjx_flight` does
+  learn over 4-24 wingbeats: `opt/learn_harmonic_policy.py` (finding `2026-11-09-diffsim-harmonic-gain-parity`).
 - **Releasing from rest** tumbles the bird: always launch through the cradle.
 - **Plain velocity servos** (no phase lock): "stable" candidates still fall.
 - **Weightless body inertia**: without `flying.BODY_INERTIA` the airframe recoils against

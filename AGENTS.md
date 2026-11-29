@@ -74,8 +74,8 @@ context (any agent that can spawn subagents can use its prompt).
 | `src/runtime/` | CPU runtime (the reference) | `sim.py` (`PlateWingSim`, `rest_state`: the canonical step and force order); `aero.py` (blade-element aero, the one home of aero coefficients and `set_unsteady_aero`); `control_signal.py`, `crank.py`, `wing_pitch.py`, `disk_orientation.py`, `eagle_*.py`, `wing_cables.py`, `realtime.py` |
 | `src/runtime/mjx/` | JAX/MJX port (jit/vmap, differentiable) | `aero.py`, `aero_runtime.py` (`aero_wrench`), `rollout.py` (`physics_step`, `build_drive_config`, `simulate`) |
 | `src/codesign/` | co-design library | `rig`, `genome`, `metrics` (`build_rollout`), `loss`, `train`, `cpu_check`, `artifacts` (design dirs: write + read back) |
-| `src/hover/` | free-flight hover of the standalone bird | `launch` (phase-locked drive, launch cradle, strobed state, `fly`), `policy` (flight control `.tg` + MLP load/write), `trim` / `lqr` (CLIs), `sensors` (IMU + mocap sensor model), `reduced` (SOF / LQG on a channel subset; CLI), `evaluate` (policy/sensor flags shared by the opt tools); device (MJX, GPU) port: `mjx_flight` (released flight, batched; CPU-exact in x64), `mjx_sensors` (sensor model + observers), `mjx_cradle` (cradle + trim); `env` (old MJX loop for BPTT, not CPU-exact); command flight (HOVER / FWD / REV / UP / DOWN): `command` (servo, tables, ILC, metrics; `LiveCommand` flies a live command), `mjx_command` (its batched device flights); the `free-flight-policy` skill |
-| `opt/` | co-design and free-flight CLIs | `optimize_control.py`, `evolve_codesign.py`, `design_io.py` (CPU replay/certify), `run_gui.py`, `diag_mjx_cpu_parity.py`; hover: `hover_gpu.py` (the GPU path: parity / trim / linearize / verify / sweep / mc / derive / bench), `verify_hover.py`, `push_sweep.py`, `hover_mc.py`, `distill_hover.py`, `train_hover.py`; `hover_cmd.py` (command flight: learn / dt / sensors / cpu / export); `codesign_flight.py` (joint morphology + flight co-design: Pareto front of hover W/N vs top trim speed); see `opt/README.md` |
+| `src/hover/` | free-flight hover of the standalone bird | `launch` (phase-locked drive, launch cradle, strobed state, `fly`), `policy` (flight control `.tg` + MLP load/write), `trim` / `lqr` (CLIs), `sensors` (IMU + mocap sensor model), `reduced` (SOF / LQG on a channel subset; CLI), `evaluate` (policy/sensor flags shared by the opt tools), `cruise` (hover -> cruise speed-scheduled LQR, `cruise_schedule` key); device (MJX, GPU) port: `mjx_flight` (released flight, batched; CPU-exact in x64), `mjx_sensors` (sensor model + observers), `mjx_cradle` (cradle + trim); `env` (old MJX loop for BPTT, not CPU-exact); command flight (HOVER / FWD / REV / UP / DOWN): `command` (servo, tables, ILC, metrics; `LiveCommand` flies a live command), `mjx_command` (its batched device flights); the `free-flight-policy` skill |
+| `opt/` | co-design and free-flight CLIs | `optimize_control.py`, `evolve_codesign.py`, `design_io.py` (CPU replay/certify), `run_gui.py`, `diag_mjx_cpu_parity.py`; hover: `hover_gpu.py` (the GPU path: parity / trim / linearize / verify / sweep / mc / derive / bench), `verify_hover.py`, `push_sweep.py`, `hover_mc.py`, `distill_hover.py`, `train_hover.py`; `hover_cmd.py` (command flight: learn / dt / sensors / cpu / export); `codesign_flight.py` (joint morphology + flight co-design: Pareto front of hover W/N, hover or envelope peak torque vs top trim speed); `codesign_harmonic.py` (experiment: harmonic hover policy with vs without learned tendons; codesign did not win, finding `2026-11-13-codesign-harmonic-tendons-do-not-help`); `cruise/` (CPU cruise trims and closed-loop cruise flights); see `opt/README.md` |
 | `src/*.py` | runners and viewers | `run_fixed_frequency.py`, `run_mjx_fixed_frequency.py`, `view_fixed_frequency.py`, `view_eagle.py`, `view_free_hover.py` (free flight under a flight control; steers a command control live); `flying.py` (bench scene -> free-flying airframe) |
 | `src/demos/` | headless MP4 renders | `render_*.py` (`--self-check` asserts without rendering) |
 | `plot_fixed_frequency_gui.py`, `src/gui/` | Tk design inspector and its simulations | |
@@ -183,10 +183,22 @@ uv run python -m tests.golden check [--quick]      # behavior check (see below)
 
 ## Free flight: flight control files (`src/hover/`)
 
+- `designs/hummer/free-le-hinge/` is the same bird re-tuned for efficiency (pitch hinge moved toward the wing's leading
+  edge, stiffer symmetric net): hovers at 7.0 Hz for 12.7 W instead of 8.54 Hz / 16.7 W (finding `2026-10-26-le-hinge-free-bird`).
+  `designs/hummer/free-lowfreq/` is it re-tuned by a CPU search (bigger wing, longer throw): 5.87 Hz, 9.25 W (finding
+  `2026-10-27-free-lowfreq-search`; trimmed with `cradle_hz`, linearized with `hover.lqr --rigid-rotation`).
+  `designs/hummer/free-lowtorque/` (its successor, tuned for peak torque): 5.43 Hz, 7.89 W, smooth peak crank torque
+  125-136 mNm; `command.tg` steers it (FWD 0.5 / REV 0.6 / UP 0.35 / DOWN 0.6 m/s, `opt/hover_cmd.py learn --tilt-maps 15`).
+  `designs/hummer/free-fast/` (GPU co-design of it): hovers at 5.89 Hz / 8.57 W / 123 mNm and cruises in closed loop on CPU
+  at 3.5-5.0 m/s (5 m/s: 9.2 Hz, 18.4 W, smooth peak 170 mNm; finding `2026-11-01-free-fast-5mps`); `cruise.tg` flies it
+  from hover to 5 m/s forward, 2 reverse, 2 up and 1.5 down, one axis at a time (speed-scheduled LQR, `hover.cruise`; cranks limited to
+  200 mNm; arrow keys in the viewer; findings `2026-11-02-free-fast-hover-to-cruise`, `2026-11-02-free-fast-arrow-key-flight`). Cruise tools: `opt/cruise/` (fast flow needs dt <= 0.065 ms, and
+  16-beat cradle averages above 3 m/s).
 - `designs/hummer/free-hover/` is the free-standing bird (226 mN; `flying.to_airframe`). A **flight control**
   `.tg` carries its whole policy: per-crank harmonics `a_<n>.<crank>` / `b_<n>.<crank>` (absolute rad/s,
   cranks `L_t1 L_t4 R_t1 R_t4`), `hover_attitude = w x y z` (release attitude), `phase_lock` (crank encoder
-  lock, 1/s) and optionally `closed_loop = <mlp>.npz` (per-wingbeat MLP; omit = open loop). Plain controls
+  lock, 1/s), optionally `closed_loop = <mlp>.npz` (per-wingbeat MLP; omit = open loop) and `cradle_hz` (launch-cradle
+  bandwidth, default 1.5; ~flap frequency / 5.5 below ~7 Hz, finding `2026-10-26-launch-cradle-rings-slow-birds`). Plain controls
   are unchanged; `drive_command` returns one command per crank only when a file has per-crank keys.
 - Load/write with `hover.policy` (`load_flight_policy`, `write_flight_control`). `hover.launch` = the
   phase-locked drive, launch cradle (holds the mean pose while the flapping settles; removed at release)
@@ -195,8 +207,11 @@ uv run python -m tests.golden check [--quick]      # behavior check (see below)
   `PYTHONPATH=src uv run python -m hover.lqr --out lqr.npz`, `opt/distill_hover.py` (LQR -> MLP),
   `opt/verify_hover.py` / `opt/push_sweep.py` (CPU checks), `mjpython src/view_free_hover.py`
   (P = push, O = toggle closed loop). The GUI's Viewer tab launches it for a flight control.
-  `opt/train_hover.py` (MJX BPTT) is kept as a negative result: gradients through more than one
-  wingbeat of this model diverged, from scratch and from the LQR start.
+  `opt/train_hover.py` (reverse-mode BPTT through `hover.env`, `iterations=1`) is kept as a negative result:
+  it diverged past one wingbeat. Forward-mode gradients through the exact `hover.mjx_flight` do work:
+  `opt/learn_harmonic_policy.py` learns the harmonic gain from zero to LQR parity and tunes the LQR past it
+  (finding `2026-11-09-diffsim-harmonic-gain-parity`; free-fast's `diffsim_gain_{zero,tune}.npz`).
+  `hover.mjx_flight.fly(..., crank_skip=5)` also returns per-wingbeat crank motoring power and smooth peak torque (differentiable).
 - **Sensors** (`hover.sensors`, `hover.reduced`): `fly(..., sensor=Sensors(...))` feeds the policy an
   18-channel reading (pos att vel w gyro acc; IMU noise + bias at the IMU rate, an on-board attitude filter,
   mocap noise/latency) instead of the true state; `hover.reduced` designs SOF / LQG controllers on any
@@ -275,6 +290,11 @@ for CPU/numpy, within `JAX_RTOL` for JAX/MJX. The harness docstring is the contr
   checks of command flight disable contacts (`opt/hover_cmd.py cpu`; the viewer moves the floor away).
   The committed `designs/hummer/free-hover/lqr.npz` is stale against today's code (A 15.6%, B 8.4% off):
   linearize afresh (in x64 on the device: float32 finite differences are 12-17% off) for new designs.
+- **Free-bird crank power is mostly the crank disk hinges' damping** (`emit_mjcf.py` hard-codes `damping="0.001"`):
+  4 x 0.001 x w^2 = ~3/4 of hover power, aero ~1/5. W/N comparisons are mostly crank-speed comparisons; lower W/N
+  means more lift per revolution (finding `2026-10-26-crank-hinge-damping-dominates-power`). Score a free-bird design
+  with >= 30 cradle beats and check the beat-to-beat lift spread. Below ~7 Hz the default 1.5 Hz launch cradle rings
+  (period-5 lift) and its trim stops matching free flight: set `cradle_hz` (finding `2026-10-26-launch-cradle-rings-slow-birds`).
 - **Crank power has two definitions.** The designs table, the findings and the paper quote MOTORING power (the
   positive part of each crank's torque x speed; `mjx_flight.fly`'s number). The net work is about 5% lower
   (free-fast hover: 8.57 W motoring, 8.15 W net) and is the one an energy balance closes on: 68% crank hinge

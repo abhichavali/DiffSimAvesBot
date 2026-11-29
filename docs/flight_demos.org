@@ -14,6 +14,10 @@ How it works and how to re-derive it: the ~free-flight-policy~ skill
 blade-element aero, the wing-pitch limiter, contacts and the four crank motors are the
 only forces.
 
+Faster birds (rows in ~designs/README.md~): ~designs/hummer/free-lowtorque/command.tg~ steers
+with the arrow keys up to 0.5-0.6 m/s; ~designs/hummer/free-fast/cruise.tg~ steers with the
+same keys at 5 m/s forward, 2 reverse, 2 up, 1.5 down, one axis at a time (finding ~2026-11-02-free-fast-arrow-key-flight~).
+
 The renders below do NOT use that policy yet: they drive the plain control, so every
 free-flight render still shows the bird falling and tumbling.
 
@@ -64,7 +68,9 @@ wing body's inertia in skinned renders. Lessons that each cost a broken demo:
   rest tumbles it.
 - The trimmed open loop is unstable (per-wingbeat |eig| ~1.08; lost after ~40-50
   wingbeats); an LQR on the one-wingbeat linear model, distilled to an MLP, hovers.
-- BPTT through MJX still diverges past one wingbeat; one-wingbeat ~jacfwd~ is accurate.
+- Reverse-mode BPTT through MJX (~hover.env~, ~iterations=1~) diverges past one wingbeat; forward-mode
+  gradients through the exact ~hover.mjx_flight~ learn the harmonic gain from zero to LQR parity
+  (finding ~2026-11-09-diffsim-harmonic-gain-parity~, ~opt/learn_harmonic_policy.py~).
 - Sensors (~hover.sensors~, ~hover.reduced~; findings ~2026-09-26-hover-minimal-inputs~ and
   ~2026-09-26-hover-imu-noise~): with mocap position plus the IMU, an LQG on ~pos,att,w~
   designed with the datasheet noise needs no velocity and hovers level (drift ~15 mm, all

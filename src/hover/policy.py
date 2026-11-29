@@ -9,6 +9,8 @@ A flight control .tg is an ordinary control file (runtime.control_signal) plus:
     command_loop = command_policy.npz      command-following servo (hover.command: HOVER / FWD / REV / UP / DOWN,
                                            flown live by hover.command.LiveCommand; opt/hover_cmd.py export)
     command_observer = command_observer.npz  its sensor-fed observer (hover.reduced lqg on pos,att,w; optional)
+    cruise_schedule = cruise_schedule.npz  speed-scheduled cruise from hover to top speed (hover.cruise;
+                                           opt/cruise/schedule.py export)
 The crank speed a0 must equal 2 pi fundamental_frequency (the crank-locked clock).
 """
 
@@ -34,6 +36,8 @@ class FlightPolicy:
     path: Path
     command: dict | None = None    # hover.command.load_policy of command_loop, or None
     observer: dict | None = None   # hover.reduced.load_controller of command_observer, or None
+    cradle_hz: float = 1.5         # launch-cradle bandwidth [Hz] (hover.launch.release; key cradle_hz)
+    cruise: dict | None = None     # hover.cruise.load_schedule of cruise_schedule, or None
 
     @property
     def K(self) -> int:
@@ -105,12 +109,18 @@ def load_flight_policy(path) -> FlightPolicy:
     if "command_observer" in fv:
         from hover.reduced import load_controller
         observer = load_controller(path.parent / fv["command_observer"])
+    cruise = None
+    if "cruise_schedule" in fv:
+        from hover.cruise import load_schedule
+        cruise = load_schedule(path.parent / fv["cruise_schedule"])
     return FlightPolicy(control, np.concatenate([[0.0], a.ravel(), b.ravel()]), att / np.linalg.norm(att),
-                        float(re.match(r"[-+.\deE]+", fv.get("phase_lock", "20")).group()), mlp, path, command, observer)
+                        float(re.match(r"[-+.\deE]+", fv.get("phase_lock", "20")).group()), mlp, path, command, observer,
+                        float(re.match(r"[-+.\deE]+", fv.get("cradle_hz", "1.5")).group()), cruise)
 
 
 def write_flight_control(path, *, a0, depth_a, depth_b, attitude, phase_lock=20.0, closed_loop=None,
-                         bird="hummer", header="", command_loop=None, command_observer=None) -> None:
+                         bird="hummer", header="", command_loop=None, command_observer=None,
+                         cradle_hz=1.5) -> None:
     """Write a flight control .tg: crank speed a0 [rad/s], per-crank harmonic DEPTHS (4, K) as fractions of a0."""
     depth_a, depth_b = np.asarray(depth_a), np.asarray(depth_b)
     K = depth_a.shape[1]
@@ -125,6 +135,8 @@ def write_flight_control(path, *, a0, depth_a, depth_b, attitude, phase_lock=20.
     lines += ["# free-flight policy (hover.policy)",
               "hover_attitude = " + " ".join(f"{q:.12g}" for q in np.asarray(attitude) / np.linalg.norm(attitude)),
               f"phase_lock = {phase_lock:g}"]
+    if cradle_hz != 1.5:
+        lines.append(f"cradle_hz = {cradle_hz:g}")
     if closed_loop:
         lines.append(f"closed_loop = {closed_loop}")
     if command_loop:

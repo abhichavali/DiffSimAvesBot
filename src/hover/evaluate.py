@@ -119,7 +119,8 @@ def load(tg, control, dt_ms=0.13):
     if key not in _CACHE:
         fp = load_flight_policy(control)
         bird = L.load_bird(tg, control=control, dt_ms=dt_ms)
-        _CACHE[key] = (bird, L.release(bird, fp.theta, fp.attitude, fp.K, k_phi=fp.phase_lock), fp)
+        _CACHE[key] = (bird, L.release(bird, fp.theta, fp.attitude, fp.K, k_phi=fp.phase_lock,
+                                                 cradle_hz=fp.cradle_hz), fp)
     return _CACHE[key]
 
 

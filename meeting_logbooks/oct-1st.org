@@ -1,0 +1,20 @@
+* October 1st Meeting Logbook
+
+** The Controller
+The bird has 4 crank motors, two per wing. Each motor is controlled via 3 harmonics, with two learned coefficients per harmonic (a, b, representing amplitude and phase).
+** Open Loop Hover Policy
+Goal: A repeating flap whose average force equals the weight, straight up, with 0 average torque.
+
+Trimming (hover.trim): a Gauss-Newton solve over 27 unknowns: the 25 drive numbers plus 2 body-tilt angles. It drives the hand's 6 force and torque components to zero, within 0.5 mN and 0.02 mN·m. Each iteration nudges each unknown, re-runs the cradle (55 simulations, batched on the GPU), builds the sensitivity matrix and takes a step. The result is the harmonic pattern plus the 21° hover tilt the bird is released at.
+
+*Open Loop Polict is unstable on its own*. Any disturbance grows about 8% per wingbeat. We need a closed loop hover policy
+** Closed Loop Hover Policy
+Goal: 
+
+Measure once per wingbeat. At the same point in every stroke the controller "strobes" 12 numbers, each relative to the trimmed flight:
+- position (3);
+- attitude, as a rotation vector (3);
+- velocity (3);
+- angular velocity (3).
+
+** 

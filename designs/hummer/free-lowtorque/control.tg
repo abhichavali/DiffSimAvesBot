@@ -1,0 +1,44 @@
+# FREE-LOWTORQUE flight policy (src/hover), derived on CPU 2026-10-27 as free-lowfreq's: hover.trim with cradle_hz ~ flap
+# frequency / 5.5, hover.lqr --rigid-rotation, opt/distill_hover.py. opt/verify_hover.py: 400 wingbeats with and without
+# pushes at dt 0.10 / 0.13 / 0.16 ms, tilt 0.7-1.0 deg, position within 15-42 mm; opt/push_sweep.py: every push RECOVERED
+# (< 2 deg); 7.89 W crank power (34.3 W/N).
+bird = hummer
+harmonics = 3
+fundamental_frequency = 5.4338418407 Hz
+a0 = 34.1418352152
+a_1 = 0
+a_2 = 0
+a_3 = 0
+b_1 = 0
+b_2 = 0
+b_3 = 0
+# per-crank harmonics [rad/s] (the shared a_n/b_n above are unused by this file)
+a_1.L_t1 = -0.5930726892
+a_2.L_t1 = -0.4445926499
+a_3.L_t1 = -0.5512053369
+b_1.L_t1 = -0.5174598465
+b_2.L_t1 = -1.612497255
+b_3.L_t1 = -3.386432747
+a_1.L_t4 = 2.125827672
+a_2.L_t4 = 0.0001890073194
+a_3.L_t4 = -0.6584154912
+b_1.L_t4 = 4.237535463
+b_2.L_t4 = 3.188476341
+b_3.L_t4 = 2.379490799
+a_1.R_t1 = -0.76923888
+a_2.R_t1 = -0.501995011
+a_3.R_t1 = -0.7268941011
+b_1.R_t1 = -0.1027860987
+b_2.R_t1 = -1.407398853
+b_3.R_t1 = -3.621569735
+a_1.R_t4 = 2.042343998
+a_2.R_t4 = -0.243513325
+a_3.R_t4 = -0.4370979213
+b_1.R_t4 = 4.414859045
+b_2.R_t4 = 2.820282744
+b_3.R_t4 = 2.299486218
+# free-flight policy (hover.policy)
+hover_attitude = 0.995131218579 -0.000272153351958 0.0985528200331 0.00106085127225
+phase_lock = 20
+cradle_hz = 0.988
+closed_loop = mlp_closed_loop.npz

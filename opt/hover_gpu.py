@@ -52,7 +52,7 @@ def load(tg, control, dt_ms):
     key = (str(tg), fp.theta.tobytes(), fp.attitude.tobytes(), fp.phase_lock, float(dt_ms))
     if key not in _CACHE:
         bird = L.load_bird(tg, control=control, dt_ms=dt_ms)
-        _CACHE[key] = (bird, L.release(bird, fp.theta, fp.attitude, fp.K, k_phi=fp.phase_lock))
+        _CACHE[key] = (bird, L.release(bird, fp.theta, fp.attitude, fp.K, k_phi=fp.phase_lock, cradle_hz=fp.cradle_hz))
     return (*_CACHE[key], fp)
 
 
@@ -329,14 +329,14 @@ def cmd_trim(a):
     from hover.policy import load_flight_policy, write_flight_control
     fp = load_flight_policy(a.control)
     bird = L.load_bird(a.tg, control=a.control, dt_ms=a.dt_ms[0])
-    cr = MC.Cradle(bird, fp.K, k_phi=fp.phase_lock, solver_iterations=a.iterations, ls_iterations=a.ls_iterations,
+    cr = MC.Cradle(bird, fp.K, k_phi=fp.phase_lock, cradle_hz=fp.cradle_hz, solver_iterations=a.iterations, ls_iterations=a.ls_iterations,
                    disable_contact=a.no_contact)
     t = time.time()
     x, w, att, J = MC.trim(cr, fp, iters=a.iters, chunk=a.chunk, log=lambda s: print(s, f"({time.time() - t:.0f} s)", flush=True))
     K, nt = fp.K, 1 + 8 * fp.K
     write_flight_control(a.out, a0=fp.control.a0 * math.exp(x[0]), depth_a=x[1:1 + 4 * K].reshape(4, K),
                          depth_b=x[1 + 4 * K:nt].reshape(4, K), attitude=att, phase_lock=fp.phase_lock, bird=fp.control.bird,
-                         header=f"Trimmed by opt/hover_gpu.py trim (device) from {a.control.name}: the launch cradle carries "
+                         cradle_hz=fp.cradle_hz, header=f"Trimmed by opt/hover_gpu.py trim (device) from {a.control.name}: the launch cradle carries "
                                 f"{np.abs(w[:3]).max() * 1e3:.2f} mN / {np.abs(w[3:]).max() * 1e3:.3f} mNm.")
     if a.jacobian is not None and J is not None:
         np.savez(a.jacobian, J=J)
@@ -380,7 +380,7 @@ def cmd_derive(a):
         K = fp.K
         write_flight_control(ctl, a0=fp.control.a0, depth_a=fp.theta[1:1 + 4 * K].reshape(4, K),
                              depth_b=fp.theta[1 + 4 * K:].reshape(4, K), attitude=fp.attitude, phase_lock=fp.phase_lock,
-                             bird=fp.control.bird, header=f"Open loop of {a.control} (opt/hover_gpu.py derive).")
+                             bird=fp.control.bird, cradle_hz=fp.cradle_hz, header=f"Open loop of {a.control} (opt/hover_gpu.py derive).")
     t_trim = time.time() - t0
     lin = Namespace(**{**base, "control": ctl, "ref": a.ref, "jacfwd": False, "out": a.out / "lqr.npz", "json": None,
                        "dt_ms": [0.13]})

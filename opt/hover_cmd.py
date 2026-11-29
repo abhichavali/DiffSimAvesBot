@@ -1400,7 +1400,7 @@ def cmd_trims(a):
         z = np.load(a.seed_trims)
         seed = {(int(ax), round(float(s), 6)): x0 for ax, s, x0 in zip(z["axis"], z["speed"], z["x0"])}
     bird = L.load_bird(a.tg, control=a.control)
-    cr = MCR.Cradle(bird, fp.K, k_phi=fp.phase_lock, ls_iterations=8, disable_contact=True)
+    cr = MCR.Cradle(bird, fp.K, k_phi=fp.phase_lock, cradle_hz=fp.cradle_hz, ls_iterations=8, disable_contact=True)
     log(f"trims: cradle ready ({'float32' if a.f32 else 'float64'}); seed policy {a.policy}, map {tab['tilt_max_deg']:g} deg, "
         f"e_f {e_f.round(4)}" + (f"; starting points from {a.seed_trims}" if seed else ""))
     sp = tab["speeds"]
@@ -1682,7 +1682,7 @@ def cmd_export(a):
     K = fp.K
     write_flight_control(out, a0=fp.control.a0, depth_a=fp.theta[1:1 + 4 * K].reshape(4, K),
                          depth_b=fp.theta[1 + 4 * K:].reshape(4, K), attitude=fp.attitude, phase_lock=fp.phase_lock,
-                         command_loop=f"{stem}_policy.npz", command_observer=f"{stem}_observer.npz",
+                         command_loop=f"{stem}_policy.npz", command_observer=f"{stem}_observer.npz", cradle_hz=fp.cradle_hz,
                          header=f"Command-following flight control (HOVER / FWD / REV / UP / DOWN; hover.command.LiveCommand).\n"
                                 f"Drive + trim = {rel(a.control)}; policy = {rel(run)}/policy.npz (opt/hover_cmd.py learn), exported by\n"
                                 f"opt/hover_cmd.py export. Envelope (m/s): " + ", ".join(f"{k} {env[k]:g}" for k in C.AXES) + ".\n"

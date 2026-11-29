@@ -37,7 +37,8 @@ _W = {}
 def _init(tg, control, rotate_vel=False):
     fp = load_flight_policy(control)
     bird = L.load_bird(tg, control=control)
-    _W.update(bird=bird, theta=fp.theta, rotate_vel=rotate_vel, rel=L.release(bird, fp.theta, fp.attitude, fp.K, k_phi=fp.phase_lock))
+    _W.update(bird=bird, theta=fp.theta, rotate_vel=rotate_vel, rel=L.release(bird, fp.theta, fp.attitude, fp.K, k_phi=fp.phase_lock,
+                                                                                cradle_hz=fp.cradle_hz))
 
 
 def one_beat(args):
