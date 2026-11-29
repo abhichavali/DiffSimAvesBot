@@ -221,6 +221,11 @@ uv run python -m tests.golden check [--quick]      # behavior check (see below)
   Steer it in `src/view_free_hover.py` (hold the arrow keys, like a game; `pynput` for key releases) or the GUI's Viewer tab buttons; `--sensors`
   flies it on mocap position + IMU (the minimal input set that follows every command; weaker at the new speeds: x1 noise
   89-99% survival). Reports: findings `2026-09-30-command-following-policy`, `2026-10-01-command-flight-faster`; workflow: the `free-flight-policy` skill, "Command flight".
+- `designs/hummer/free-mini/` is the free bird at the planned robot's size (22.2 g with a battery box, 0.25 m tip to tip, 19.41 Hz, 189 mNm, 0.02 ms step;
+  finding `2026-11-29-free-mini-redesign`; made with `opt/mini/`, see its README). It breaks three habits of the 0.70 m birds: `hover.trim` and `hover.lqr`
+  do not work on it (trim it with `opt/mini/dtrim.py`, control it with `opt/mini/sysid.py`'s `--ctrl` file `hover_arx.npz`), the `opt/` tools need
+  `--dt-ms 0.02` / `DT_MS=0.02`, and any search at this size must check the stroke angle: without that check it finds a rotor (the wing turning full
+  revolutions, which the model allows because tendons pass through each other).
 - **Any change to the free bird or its physics invalidates its policy**: re-derive it
   (trim -> LQR -> distill -> verify, ~3 min on a laptop, or `opt/hover_gpu.py derive --trim` on a GPU) with the
   `free-flight-policy` skill. The command policy too (`opt/hover_cmd.py learn` + `export`).
