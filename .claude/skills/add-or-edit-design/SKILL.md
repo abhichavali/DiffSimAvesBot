@@ -39,6 +39,16 @@ numbers. Never hand-edit a compiled `scene.xml`: edit the `.tg` and recompile.
 - **Motors**: `tendon_rest_length` / `tendon_stiffness` (motor tendons), `crank_phase_lag`,
   `control = control.tg` (resolved beside the `.tg`); `meshdir = assets` resolves
   against the repo root.
+- **Payload** (free bird): `placement.payload_mass` (`g`) adds a rigid box for the battery and electronics on the
+  midline, its centre `payload_x` forward of the world origin and `payload_drop` below `mount_height`, sized
+  `payload_lx/ly/lz`. With one, `flying.to_airframe` drops the massless stand-in inertia (`flying.BODY_INERTIA`) and
+  the launch cradle sizes itself from the bird's own inertia (`flying.cradle_inertia`). Without one nothing changes.
+- **Wing mesh placement**: `wing.attach_drop` (default 35 mm, not world-scaled) is how far past the mount arm the
+  mesh origin sits along the chord; with `mount_arm` it sets where the pitch hinge crosses the chord. A rescaled
+  wing needs its own value.
+- **Timestep**: `hover.trim` and `hover.lqr` (`hover.launch.load_bird`) step at the design's `world.timestep`;
+  the `opt/` tools and `hover.evaluate` keep their own `--dt-ms` / `DT_MS` (default 0.13 ms), so pass the design's
+  value there.
 - **Wing pitch**: `free_angle` (whole dead band) + `stiffness`, or the asymmetric
   `upstroke_pitch` / `downstroke_pitch` (half-bands) + `upstroke_stiffness` /
   `downstroke_stiffness`.

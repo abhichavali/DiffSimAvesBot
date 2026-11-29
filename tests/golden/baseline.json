@@ -46,7 +46,13 @@
     },
     "placement": {
      "mount_height": 0.258,
-     "lateral_offset": 0.031
+     "lateral_offset": 0.031,
+     "payload_mass": 0.0,
+     "payload_x": 0.0,
+     "payload_drop": 0.0,
+     "payload_lx": 0.02,
+     "payload_ly": 0.03,
+     "payload_lz": 0.05
     },
     "tendons": {
      "defaults": {
@@ -330,6 +336,7 @@
     "wing": {
      "rod_length": 0.018,
      "mount_arm": 0.055,
+     "attach_drop": 0.035,
      "mesh_file": "wing.stl",
      "pitch": {
       "upstroke_stiffness": 0.05,
@@ -7124,7 +7131,13 @@
     },
     "placement": {
      "mount_height": 0.258,
-     "lateral_offset": 0.031
+     "lateral_offset": 0.031,
+     "payload_mass": 0.0,
+     "payload_x": 0.0,
+     "payload_drop": 0.0,
+     "payload_lx": 0.02,
+     "payload_ly": 0.03,
+     "payload_lz": 0.05
     },
     "tendons": {
      "defaults": {
@@ -7263,6 +7276,7 @@
     "wing": {
      "rod_length": 0.018,
      "mount_arm": 0.055,
+     "attach_drop": 0.035,
      "mesh_file": "wing.stl",
      "pitch": {
       "upstroke_stiffness": 0.05,
@@ -14057,7 +14071,13 @@
     },
     "placement": {
      "mount_height": 0.258,
-     "lateral_offset": 0.031
+     "lateral_offset": 0.031,
+     "payload_mass": 0.0,
+     "payload_x": 0.0,
+     "payload_drop": 0.0,
+     "payload_lx": 0.02,
+     "payload_ly": 0.03,
+     "payload_lz": 0.05
     },
     "tendons": {
      "defaults": {
@@ -14196,6 +14216,7 @@
     "wing": {
      "rod_length": 0.018,
      "mount_arm": 0.055,
+     "attach_drop": 0.035,
      "mesh_file": "wing.stl",
      "pitch": {
       "upstroke_stiffness": 0.5,
@@ -20422,7 +20443,13 @@
     },
     "placement": {
      "mount_height": 0.258,
-     "lateral_offset": 0.031
+     "lateral_offset": 0.031,
+     "payload_mass": 0.0,
+     "payload_x": 0.0,
+     "payload_drop": 0.0,
+     "payload_lx": 0.02,
+     "payload_ly": 0.03,
+     "payload_lz": 0.05
     },
     "tendons": {
      "defaults": {
@@ -20706,6 +20733,7 @@
     "wing": {
      "rod_length": 0.018,
      "mount_arm": 0.055,
+     "attach_drop": 0.035,
      "mesh_file": "wing.stl",
      "pitch": {
       "upstroke_stiffness": 0.05,
@@ -27496,7 +27524,13 @@
     },
     "placement": {
      "mount_height": 0.258,
-     "lateral_offset": 0.031
+     "lateral_offset": 0.031,
+     "payload_mass": 0.0,
+     "payload_x": 0.0,
+     "payload_drop": 0.0,
+     "payload_lx": 0.02,
+     "payload_ly": 0.03,
+     "payload_lz": 0.05
     },
     "tendons": {
      "defaults": {
@@ -27780,6 +27814,7 @@
     "wing": {
      "rod_length": 0.018,
      "mount_arm": 0.055,
+     "attach_drop": 0.035,
      "mesh_file": "wing.stl",
      "pitch": {
       "upstroke_stiffness": 0.05,
@@ -34574,7 +34609,13 @@
     },
     "placement": {
      "mount_height": 0.258,
-     "lateral_offset": 0.031
+     "lateral_offset": 0.031,
+     "payload_mass": 0.0,
+     "payload_x": 0.0,
+     "payload_drop": 0.0,
+     "payload_lx": 0.02,
+     "payload_ly": 0.03,
+     "payload_lz": 0.05
     },
     "tendons": {
      "defaults": {
@@ -34713,6 +34754,7 @@
     "wing": {
      "rod_length": 0.018,
      "mount_arm": 0.055,
+     "attach_drop": 0.035,
      "mesh_file": "wing.stl",
      "pitch": {
       "upstroke_stiffness": 0.05,
@@ -41507,7 +41549,13 @@
     },
     "placement": {
      "mount_height": 0.258,
-     "lateral_offset": 0.031
+     "lateral_offset": 0.031,
+     "payload_mass": 0.0,
+     "payload_x": 0.0,
+     "payload_drop": 0.0,
+     "payload_lx": 0.02,
+     "payload_ly": 0.03,
+     "payload_lz": 0.05
     },
     "tendons": {
      "defaults": {
@@ -41791,6 +41839,7 @@
     "wing": {
      "rod_length": 0.018,
      "mount_arm": 0.055,
+     "attach_drop": 0.035,
      "mesh_file": "wing.stl",
      "pitch": {
       "upstroke_stiffness": 0.05,
@@ -48585,7 +48634,13 @@
     },
     "placement": {
      "mount_height": 0.258,
-     "lateral_offset": 0.031
+     "lateral_offset": 0.031,
+     "payload_mass": 0.0,
+     "payload_x": 0.0,
+     "payload_drop": 0.0,
+     "payload_lx": 0.02,
+     "payload_ly": 0.03,
+     "payload_lz": 0.05
     },
     "tendons": {
      "defaults": {
@@ -48869,6 +48924,7 @@
     "wing": {
      "rod_length": 0.018,
      "mount_arm": 0.055,
+     "attach_drop": 0.035,
      "mesh_file": "wing.stl",
      "pitch": {
       "upstroke_stiffness": 0.05,

@@ -386,11 +386,12 @@ class _TgParser:
         _reject_unknown("archetype", arch, "radius stations width arc_rod rung_rod",
                         ignored=("shape", "symmetry sigma"))
         _reject_unknown("arrange", self.arrange, "gap angle mobile_dx inplane_offset")
-        _reject_unknown("placement", self.placement, "mount_height lateral_offset")
+        _reject_unknown("placement", self.placement, "mount_height lateral_offset payload_mass payload_x payload_drop "
+                                                     "payload_lx payload_ly payload_lz")
         _reject_unknown("tendon defaults", self.tendon_defaults, "color stiffness damping pretension width")
         _reject_unknown("disk", disk, "tilt pitch ctrl solref crank_throw crank_phase radius kv foot_outset "
                                       "disk_dx disk_dy", ignored=("outboard",))
-        _reject_unknown("wing", self.wing, "rod_length mount_arm mesh")
+        _reject_unknown("wing", self.wing, "rod_length mount_arm attach_drop mesh")
         _reject_unknown("wing pitch", wing_pitch, "free_angle stiffness upstroke_stiffness downstroke_stiffness "
                                                   "damping initial range armature upstroke_pitch downstroke_pitch")
         _reject_unknown("wing aero", aero, "blades", ignored=("force_scale", "body_torque", "cop"))
@@ -423,6 +424,7 @@ class _TgParser:
             placement=Placement(
                 mount_height=float(self.placement["mount_height"]),
                 lateral_offset=float(self.placement["lateral_offset"]),
+                **_floats(self.placement, Placement, "payload_mass payload_x payload_drop payload_lx payload_ly payload_lz"),
             ),
             tendons=TendonNet(
                 defaults=TendonDefaults(
@@ -465,6 +467,7 @@ class _TgParser:
             wing=Wing(
                 rod_length=float(self.wing.get("rod_length", Wing.rod_length)),
                 mount_arm=float(self.wing.get("mount_arm", Wing.mount_arm)),
+                attach_drop=float(self.wing.get("attach_drop", Wing.attach_drop)),
                 mesh_file=str(self.wing.get("mesh", Wing.mesh_file)),
                 pitch=WingPitch(
                     upstroke_stiffness=float(wing_pitch.get("upstroke_stiffness", pitch_stiffness)),

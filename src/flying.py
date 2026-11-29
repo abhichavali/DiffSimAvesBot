@@ -43,6 +43,26 @@ FLIGHT_WEIGHT_RANGE_N = (0.200, 0.250)
 BODY_INERTIA = 1.6e-4
 
 
+PAYLOAD_BODY = "payload"
+
+
+def cradle_inertia(model) -> float:
+    """The rotational inertia [kg m^2] the launch cradle's gains are sized for: the legacy 4e-5 + BODY_INERTIA, or,
+    for a design with a payload, the mean principal inertia of the whole bird about its COM at qpos0."""
+    import mujoco
+
+    if mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, PAYLOAD_BODY) < 0:
+        return 4e-5 + BODY_INERTIA
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    com = (model.body_mass[:, None] * data.xipos).sum(0) / model.body_mass.sum()
+    trace = 0.0
+    for b in range(1, model.nbody):
+        r = data.xipos[b] - com
+        trace += model.body_inertia[b].sum() + 2.0 * model.body_mass[b] * float(r @ r)
+    return trace / 3.0
+
+
 def to_airframe(xml: str) -> str:
     """Wrap all world-welded bodies into one free `airframe` body."""
     root = ET.fromstring(xml)
@@ -61,8 +81,10 @@ def to_airframe(xml: str) -> str:
 
     airframe = ET.Element("body", name=AIRFRAME_BODY, pos="0 0 0", quat="1 0 0 0")
     ET.SubElement(airframe, "freejoint", name=AIRFRAME_FREEJOINT)
-    # Massless, so where it sits does not matter (no gravity moment, no parallel-axis term).
-    ET.SubElement(airframe, "inertial", pos="0 0 0", mass="0", diaginertia=f"{BODY_INERTIA} {BODY_INERTIA} {BODY_INERTIA}")
+    # Massless, so where it sits does not matter (no gravity moment, no parallel-axis term). A design with a
+    # payload (battery + electronics box, `placement.payload_mass`) carries real mass instead and gets none.
+    inertia = 1e-12 if any(b.get("name") == PAYLOAD_BODY for b in welded) else BODY_INERTIA
+    ET.SubElement(airframe, "inertial", pos="0 0 0", mass="0", diaginertia=f"{inertia} {inertia} {inertia}")
     for body in welded:
         worldbody.remove(body)
         airframe.append(body)
@@ -398,7 +420,8 @@ def _feathered_wing(root: ET.Element, wing_geom: ET.Element, assets_dir: str) ->
     return obj, _feather_texture(assets_dir)
 
 
-def add_visual_bird(xml: str, *, assets_dir: str | None = BIRD_ASSETS_DIR) -> str:
+def add_visual_bird(xml: str, *, assets_dir: str | None = BIRD_ASSETS_DIR, body_scale: float = 1.0,
+                    torso_pos=None) -> str:
     """Layer the rufous-hummingbird skin over the flying rig.
 
     A static, semi-transparent torso (body/head/tail) is parented to the
@@ -414,8 +437,9 @@ def add_visual_bird(xml: str, *, assets_dir: str | None = BIRD_ASSETS_DIR) -> st
         raise ValueError("no bird skin meshes: set BIRD_ASSETS_DIR or pass --bird-assets")
     root = ET.fromstring(xml)
     asset = root.find("asset")
-    s_body = f"{BODY_SCALE} {BODY_SCALE} {BODY_SCALE * BODY_WIDEN}"
-    s_ht = f"{BODY_SCALE} {BODY_SCALE} {BODY_SCALE}"
+    k = BODY_SCALE * body_scale                        # body_scale / torso_pos: fit the torso to a smaller bird
+    s_body = f"{k} {k} {k * BODY_WIDEN}"
+    s_ht = f"{k} {k} {k}"
     ET.SubElement(asset, "texture", name="rufous_tex", type="2d",
                   file=f"{assets_dir}/rufous_diffuse.png")
     for name, fname, scale in (
@@ -433,7 +457,7 @@ def add_visual_bird(xml: str, *, assets_dir: str | None = BIRD_ASSETS_DIR) -> st
     if airframe is None:
         raise ValueError("add_visual_bird must run after to_airframe (no airframe body)")
     torso = ET.SubElement(airframe, "body", name="visual_torso",
-                          pos=" ".join(map(str, TORSO_POS)),
+                          pos=" ".join(map(str, TORSO_POS if torso_pos is None else torso_pos)),
                           quat=" ".join(map(str, TORSO_QUAT)))
     # The skin is COSMETIC: an explicit tiny inertial makes MuJoCo ignore the
     # mesh-derived mass (the body/head/tail meshes at default density weigh ~2.3 kg,

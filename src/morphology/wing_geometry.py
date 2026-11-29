@@ -27,8 +27,7 @@ _STL_RECORD = np.dtype([("normal", "<f4", 3), ("vertices", "<f4", (3, 3)), ("att
 # so a pure VERTICAL displacement of the wing is an offset in y, not z. Pushing the
 # mesh out past the hub (|y| = arm + drop) lowers the wing in world so the hook
 # rides higher up the wing (toward the top); the arms and hub stay fixed. Absolute
-# metres (the STL is not world-scaled).
-WING_ATTACH_DROP = 0.035  # +down in world; flip sign to raise the wing
+# metres (the STL is not world-scaled): `wing.attach_drop`, +down in world.
 _MESH_QUAT = {"L": (0.5, -0.5, -0.5, -0.5), "R": (0.5, 0.5, -0.5, 0.5)}
 
 
@@ -58,7 +57,7 @@ def wing_mesh_pose(morph, side: str) -> tuple[np.ndarray, np.ndarray]:
     scale = morph.world.scale
     arm = morph.wing.mount_arm * scale
     mount_z = morph.wing.rod_length * scale + 0.000096
-    y = (1.0 if side == "L" else -1.0) * (arm + WING_ATTACH_DROP)
+    y = (1.0 if side == "L" else -1.0) * (arm + morph.wing.attach_drop)
     return np.array([0.0, y, mount_z]), np.array(_MESH_QUAT[side])
 
 

@@ -40,7 +40,7 @@ TWO_PI = 2 * math.pi
 class Cradle:
     """The released-from-rest start of hover.launch.release on the device (rest state + gains)."""
 
-    def __init__(self, bird: L.Bird, K: int, *, k_phi=L.K_PHI, body_inertia=4e-5 + flying.BODY_INERTIA, **flight_kw):
+    def __init__(self, bird: L.Bird, K: int, *, k_phi=L.K_PHI, body_inertia=None, **flight_kw):
         m = bird.model
         g0 = m.opt.gravity.copy()
         m.opt.gravity[:] = 0
@@ -53,7 +53,7 @@ class Cradle:
         theta0 = np.zeros(1 + 8 * K)
         self.fl = F.Flight(bird, rel, theta0, K, k_phi=k_phi, **flight_kw)
         self.bird = bird
-        M, I, ws = m.body_mass.sum(), body_inertia, 2 * math.pi * 1.5
+        M, I, ws = m.body_mass.sum(), flying.cradle_inertia(m) if body_inertia is None else body_inertia, 2 * math.pi * 1.5
         self.gains = (M * ws**2, 2 * 0.8 * M * ws, M * ws**3 / 4, I * ws**2, 2 * 0.8 * I * ws, I * ws**3 / 4)
 
     def n_steps(self, g) -> int:

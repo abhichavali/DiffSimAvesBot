@@ -64,6 +64,13 @@ def emit_mjcf(
 
     for shoulder in compiled.shoulders:
         _emit_shoulder(worldbody, shoulder, morph)
+    place = morph.placement
+    if place.payload_mass > 0:   # welded to the world on the bench; flying.to_airframe carries it in the airframe
+        payload = ET.SubElement(worldbody, "body", name="payload",
+                                pos=vec3([place.payload_x, 0.0, place.mount_height - place.payload_drop]))
+        ET.SubElement(payload, "geom", name="payload_box", type="box", mass=str(place.payload_mass),
+                      size=vec3([place.payload_lx / 2, place.payload_ly / 2, place.payload_lz / 2]),
+                      rgba="0.2 0.2 0.22 1", contype="0", conaffinity="0", group="2")
 
     _add_tendons(root, compiled, motor_tendon_ranges, color_structural_tendons)
     _add_actuators(root, compiled)

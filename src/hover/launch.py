@@ -90,11 +90,13 @@ class Bird:
     af: int              # airframe body id
 
 
-def load_bird(tg, *, control=None, dt_ms=0.13, theta_g=0.0) -> Bird:
+def load_bird(tg, *, control=None, dt_ms=None, theta_g=0.0) -> Bird:
     """The free-standing bird, with dt snapped so one wingbeat at e^g x the control's rate is an
     integer number of steps (exact phase locking of the per-wingbeat strobe). ``control`` = a control
-    .tg path (default: the one the design names)."""
+    .tg path (default: the one the design names). ``dt_ms`` None = the design's own ``world.timestep``
+    (0.13 ms for every design down to free-fast; a smaller, stiffer bird needs less)."""
     morph = load_morphology(tg)
+    dt_ms = morph.world.timestep * 1e3 if dt_ms is None else dt_ms
     ctl = load_control(control) if control else load_control_for_morphology(tg)
     m = mujoco.MjModel.from_xml_string(flying.to_airframe(compile_file(tg)))
     m.opt.integrator = mujoco.mjtIntegrator.mjINT_EULER
@@ -157,7 +159,7 @@ class Released:
 
 
 def release(bird: Bird, theta, attitude, K, *, n_cradle=12, n_avg=6, k_phi=K_PHI,
-            body_inertia=4e-5 + flying.BODY_INERTIA, v=None) -> Released:
+            body_inertia=None, v=None) -> Released:
     """Settle the bird on ``theta`` at ``attitude`` (wxyz) in the mean-only cradle, then release it.
     ``v`` (3, world): a MOVING cradle (steady flight at v): every free joint starts at linear velocity v and the
     cradle holds the pose error against the target moving at v (strobe - [v t, 0, v, 0]); released at speed.
@@ -171,7 +173,7 @@ def release(bird: Bird, theta, attitude, K, *, n_cradle=12, n_avg=6, k_phi=K_PHI
         for j in np.flatnonzero(m.jnt_type == mujoco.mjtJoint.mjJNT_FREE):
             d.qvel[m.jnt_dofadr[j]:m.jnt_dofadr[j] + 3] = v
     m.opt.gravity[:] = (0, 0, -9.81); mujoco.mj_forward(m, d)
-    M, I, ws = m.body_mass.sum(), body_inertia, 2 * math.pi * 1.5
+    M, I, ws = m.body_mass.sum(), flying.cradle_inertia(m) if body_inertia is None else body_inertia, 2 * math.pi * 1.5
     kp, kd, ki = M * ws**2, 2 * 0.8 * M * ws, M * ws**3 / 4
     kr, krd, kri = I * ws**2, 2 * 0.8 * I * ws, I * ws**3 / 4
     com0, q0 = d.subtree_com[0].copy(), d.xquat[af].copy()

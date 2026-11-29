@@ -67,6 +67,15 @@ class Arrange:
 class Placement:
     mount_height: float  # world z of strut assembly anchor (m)
     lateral_offset: float  # |y| for left shoulder; right = mirror (m)
+    # Battery + electronics: a rigid box in the airframe, on the midline, its centre payload_x forward of the
+    # world origin and payload_drop below mount_height. 0 mass = none (the bird then flies with
+    # flying.BODY_INERTIA, a massless stand-in).
+    payload_mass: float = 0.0
+    payload_x: float = 0.0
+    payload_drop: float = 0.0
+    payload_lx: float = 0.02
+    payload_ly: float = 0.03
+    payload_lz: float = 0.05
 
 
 @dataclass
@@ -374,6 +383,9 @@ class WingBones:
 class Wing:
     rod_length: float = 0.018
     mount_arm: float = 0.055
+    # How far past the mount arm the wing mesh origin sits along the chord (m, not world-scaled). With mount_arm
+    # it sets where the pitch hinge crosses the chord; a smaller wing needs a smaller drop.
+    attach_drop: float = 0.035
     mesh_file: str = "wing.stl"
     pitch: WingPitch = field(default_factory=WingPitch)
     aero: WingAero = field(default_factory=WingAero)
