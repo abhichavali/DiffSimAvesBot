@@ -1,0 +1,7 @@
+{"it": -1, "tag": "lqr_ref", "cost_mean": 526.1085205078125, "cost_median": 466.87017822265625, "survived": 26, "n": 32, "tilt_max_median": 51.73615646362305}
+{"tag": "learned", "cost_mean": 1430.42041015625, "cost_median": 1470.8800048828125, "survived": 0, "n": 32, "tilt_max_median": 90.0, "it": 5}
+{"tag": "learned", "cost_mean": 1419.41845703125, "cost_median": 1473.762939453125, "survived": 1, "n": 32, "tilt_max_median": 90.0, "it": 10}
+{"tag": "learned", "cost_mean": 1476.4432373046875, "cost_median": 1458.599365234375, "survived": 0, "n": 32, "tilt_max_median": 90.0, "it": 15}
+{"tag": "learned", "cost_mean": 1563.89697265625, "cost_median": 1567.8250732421875, "survived": 0, "n": 32, "tilt_max_median": 90.0, "it": 20}
+{"tag": "learned", "cost_mean": 1596.484375, "cost_median": 1601.75, "survived": 0, "n": 32, "tilt_max_median": 90.0, "it": 25}
+{"tag": "learned", "cost_mean": 1608.814208984375, "cost_median": 1621.513671875, "survived": 1, "n": 32, "tilt_max_median": 90.0, "it": 30}

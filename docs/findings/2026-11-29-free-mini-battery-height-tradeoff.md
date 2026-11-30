@@ -26,6 +26,19 @@ height of the battery box below the shoulder line; `designs/hummer/free-mini` ha
 - **Naive baseline.** The hand-scaled seed (`mkmini.py`, 100 x 50 mm wing, before any search) lifts 0.22 of its
   weight at 20 Hz and 0.49 at 33 Hz (176 W): it does not hover at any frequency tried.
 
+- **Learned gain (the committed 60 mm bird).** `opt/mini/learn_memory_gain.py` from a zero gain, cranks limited to
+  400 mNm in every flight (`--limit 0.4 --batch 8 --tchunk 128 --schedule 4:40 8:50 12:60 16:40`; the box stopped at
+  step 131 of 190): on the 32 validation flights of 40 wingbeats the cost fell from 1040 (4 survive) to 19 at step
+  115 (all 32 survive), against 580 and 22 of 32 for the ARX LQR. Saved as `designs/hummer/free-mini/
+  hover_learned.npz` (flown like `hover_arx.npz`). On CPU with the cranks limited to 400 mNm and verify_hover's
+  pushes it flies all 120 wingbeats with tilt max 8.6 deg (LQR 16.5), position max 57 mm (LQR 33), and is above
+  200 mNm in 5.9% of steps (LQR 17.2%). Undisturbed it never exceeds 192 mNm, so it also hovers under a 200 mNm
+  limit; it drifts 41 mm in 120 wingbeats (LQR 4 mm). Tuning from the LQR instead (`--init lqr --schedule 12:30`,
+  step 0.02 of each gain column's rms) made it worse: validation cost 526 -> 1419 at best.
+- **Sweep at 800 mNm** (battery 0, 5, 10, 15 mm down, one-harmonic ARX LQR, `opt/runs_mini/auto.sh` on a box): every
+  height hovers 400 wingbeats undisturbed; full pushes are lost at every limit from 400 to 1200 mNm; half pushes are
+  recovered at 10 and 15 mm with 600 mNm or more; every scheduled forward flight is lost within 16 to 38 wingbeats.
+
 ## Evidence
 CPU, Euler, 0.02 ms. Forward ladders (peak mNm at 1 / 2 / 3 m/s, cheaper pattern): 60 mm: 629 / - / -; 20 mm:
 342 / 659 / 715; 5 mm: 277 / 504 / 647; -5 mm: 230 / 315 / 491; -10 mm: 206 / 249 / 307; -15 mm: 188 / 203 / 198.
