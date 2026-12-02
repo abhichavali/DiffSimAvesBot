@@ -10,6 +10,7 @@ opt/runs_harm/{zero,tune}/val.jsonl (gain learning) and opt/runs_cf/sched/fly5.n
 import json
 import math
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -58,10 +59,16 @@ def model():
     plain = mujoco.MjModel.from_xml_string(flying.to_airframe(compile_file(tg)))
     pd_ = mujoco.MjData(plain); mujoco.mj_forward(plain, pd_)
     hinge = [pd_.xpos[plain.body(f"{s}_wing").id] - pd_.xpos[plain.body("airframe").id] for s in "LR"]
-    k = float(np.linalg.norm(hinge[0] - hinge[1])) / 0.1325
+    # Two scales against free-fast: kj for the joint (the design's strut scale / 0.4) and k for the skin (the geometric
+    # mean of the wing span ratio and kj, so the torso still wraps the joint and fits the wings).
+    wg = load_wing_geometry(load_morphology(tg))
+    rest = [pd_.xpos[plain.body(f"{s}_wing").id] + pd_.xmat[plain.body(f"{s}_wing").id].reshape(3, 3)[:, 2]
+            * (wg.root_offset + wg.length) for s in "LR"]
+    kj = float(re.search(r"^\s*scale\s*=\s*([0-9.]+)", tg.read_text(), re.M).group(1)) / 0.4
+    k = math.sqrt(float(np.linalg.norm(rest[0] - rest[1])) / 0.7061 * kj)
     torso = (hinge[0] + hinge[1]) / 2 + k * (np.array(flying.TORSO_POS) - np.array([0.0472, 0.0, 0.2618]))
     root = flying.ET.fromstring(flying.add_visual_bird(flying.shrink_pillar_visual(
-        flying.to_airframe(compile_file(tg)), stub=0.022 * max(k, 0.4)), body_scale=k, torso_pos=tuple(torso)))
+        flying.to_airframe(compile_file(tg)), stub=0.022 * kj), body_scale=k, torso_pos=tuple(torso)))
     world = root.find("worldbody")
     world.remove(next(g for g in world.findall("geom") if g.get("name") == "floor"))
     next(t for t in root.find("asset").findall("texture") if t.get("type") == "skybox").set("builtin", "flat")
@@ -73,10 +80,10 @@ def model():
     m.vis.global_.offwidth, m.vis.global_.offheight = W, H
     for g in range(m.ngeom):
         if m.geom(g).name.endswith("_pillar_geom"):                 # the motor: a 12 mm can
-            m.geom_size[g, 0] = 0.006 * max(k, 0.4)
+            m.geom_size[g, 0] = 0.006 * kj
             m.geom_rgba[g] = (0.22, 0.22, 0.25, 1)
+    flying.restyle_small(m, kj)                                    # wing mount, crank arms, disk thickness, battery box
     d = mujoco.MjData(m)
-    wg = load_wing_geometry(load_morphology(tg))
 
     def tips(q):
         d.qpos[:] = q
@@ -143,14 +150,14 @@ def model():
     for g in range(m.ngeom):
         if m.geom(g).name == "payload_box":                         # the battery box would hide the shoulder
             m.geom_rgba[g, 3] = 0
-    rgb, px = shot((body("L_part_1") + body("L_t4_disk")) / 2, 0.27 * max(k, 0.4) * 0.85, 236, -16, 0.14)
+    rgb, px = shot((body("L_part_1") + body("L_t4_disk")) / 2, 0.27 * kj * 0.85, 236, -16, 0.14)
     a1.imshow(rgb)
     a1.axis("off")
     left = [("fixed strut", geom("L_part_2_rod_6")), ("mobile strut", geom("L_part_1_rod_4")),
             ("2 motor\ntendons", (site("L_part_1_motor_t4") + site("crank_disks_L_t4")) / 2),
             ("crank disk", geom("L_t1_disk_geom")), ("motor", geom("L_t1_pillar_geom"))]
     right = [("12 structural\ntendons", (site("L_part_2_t3") + site("L_part_1_t4")) / 2),
-             ("pitch hinge", body("L_wing") + axis("L_wing", 2) * 0.004 * max(k, 0.4))]
+             ("pitch hinge", body("L_wing") + axis("L_wing", 2) * 0.004 * kj)]
     pts = np.array([px(pt) for _, pt in left + right])
     x0, x1, y0, y1 = pts[:, 0].min(), pts[:, 0].max(), pts[:, 1].min(), pts[:, 1].max()
     a1.set_xlim(x0 - 560, x1 + 800)

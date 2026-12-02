@@ -129,6 +129,10 @@ class DiskSpec:
     # instead of a horizontal row. Mirror-preserved across L/R (same sign on both).
     pitch_rad: float = 0.0
     kv: float = 0.25
+    # Crank hinge bearing damping [N m s/rad] and rotor inertia [kg m^2] (the motor model). The defaults are the
+    # 0.70 m birds' values; free-mini2 scales both with the crank radius squared.
+    damping: float = 0.001
+    armature: float = 0.0001
     ctrlrange: Tuple[float, float] = (-10.0, 10.0)
     solreflimit: Tuple[float, float] = (0.02857142857142857, 1.0)
     # Crank THROW (m) = radius of the tendon pin from the hinge axis. Defaults to

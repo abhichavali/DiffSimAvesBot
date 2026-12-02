@@ -124,6 +124,24 @@ def shrink_pillar_visual(xml: str, *, stub: float = 0.05) -> str:
     return _tostr(root)
 
 
+def restyle_small(model, joint_scale: float, payload_rgba=(0.55, 0.57, 0.62, 0.15)) -> None:
+    """Drawing only, in place on a compiled MjModel: the wing mount, crank arms and disk thickness are emitted at fixed
+    sizes that fit the 0.70 m birds (strut ``scale = 0.4``), so on a smaller joint they look oversized. Scale them
+    by joint_scale = the design's strut scale / 0.4 and draw the battery box see-through. Sizes are changed after
+    compilation, so masses and inertias cannot move; call it on models that are rendered, never on one that is flown
+    (contacts read geom sizes)."""
+    import mujoco
+
+    for g in range(model.ngeom):
+        n = model.geom(g).name
+        if n.endswith(("_wing_pitch_rod", "_wing_pitch_mount", "_wing_mount_hub", "_crank_arm")):
+            model.geom_size[g, 0] *= joint_scale
+        elif n.endswith("_disk_geom"):
+            model.geom_size[g, 1] *= joint_scale
+        elif n == "payload_box":
+            model.geom_rgba[g] = payload_rgba
+
+
 CEILING_THICKNESS = 0.012
 
 

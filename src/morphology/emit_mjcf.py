@@ -355,8 +355,8 @@ def _emit_crank_disk(parent: ET.Element, disk_name: str, disk: CompiledDisk, mor
         name=f"{disk_name}_disk_hinge",
         type="hinge",
         axis="0 0 1",
-        damping="0.001",
-        armature="0.0001",
+        damping=str(spec.damping),
+        armature=str(spec.armature),
     )
     ET.SubElement(
         disk_body,

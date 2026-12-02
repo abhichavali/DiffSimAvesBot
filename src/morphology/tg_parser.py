@@ -389,7 +389,7 @@ class _TgParser:
         _reject_unknown("placement", self.placement, "mount_height lateral_offset payload_mass payload_x payload_drop "
                                                      "payload_lx payload_ly payload_lz")
         _reject_unknown("tendon defaults", self.tendon_defaults, "color stiffness damping pretension width")
-        _reject_unknown("disk", disk, "tilt pitch ctrl solref crank_throw crank_phase radius kv foot_outset "
+        _reject_unknown("disk", disk, "tilt pitch ctrl solref crank_throw crank_phase radius kv foot_outset damping armature "
                                       "disk_dx disk_dy", ignored=("outboard",))
         _reject_unknown("wing", self.wing, "rod_length mount_arm attach_drop mesh")
         _reject_unknown("wing pitch", wing_pitch, "free_angle stiffness upstroke_stiffness downstroke_stiffness "
@@ -444,7 +444,7 @@ class _TgParser:
                     solreflimit=tuple(float(x) for x in disk.get("solref", DiskSpec.solreflimit)),
                     crank_throw=float(disk["crank_throw"]) if "crank_throw" in disk else None,
                     crank_phase_rad=float(disk.get("crank_phase", DiskSpec.crank_phase_rad)),
-                    **_floats(disk, DiskSpec, "radius kv foot_outset disk_dx disk_dy"),
+                    **_floats(disk, DiskSpec, "radius kv damping armature foot_outset disk_dx disk_dy"),
                 ),
                 feet=tuple(
                     MotorFoot(

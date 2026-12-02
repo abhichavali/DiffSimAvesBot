@@ -75,11 +75,12 @@ def one(job, n_cradle=20, n_avg=10):
         return dict(sane=False, err=f"{type(e).__name__}: {str(e)[:80]}")
 
 
-def fitness(a, cap, lift):
+def fitness(a, cap, lift, power=0.0):
+    """power > 0: minimise motoring power (in units of `power` W) instead of peak torque; the torque cap still binds."""
     if not a.get("sane"):
         return FAIL
     L0 = max(a["cap_g"], 1e-3)
-    return (-a["peak"] * 1e3 / cap - max(0.0, a["peak"] * 1e3 - cap) / 20.0 - 10 * max(0.0, 1 - a["cap_g"] / lift)
+    return (-(a["P_mot"] / power if power else a["peak"] * 1e3 / cap) - max(0.0, a["peak"] * 1e3 - cap) / 20.0 - 10 * max(0.0, 1 - a["cap_g"] / lift)
             - 5 * max(0.0, a["stroke_pp"] - math.radians(160)) - 5 * min(3.0, a["stroke_net"]) - (1.0 if a["pitch_min"] * a["pitch_max"] > 0 else 0.0)
             - 10 * max(0.0, a["lift_cvd"] - 0.006) - 0.5 * max(0.0, a["w_std"] - 0.4)
             - 0.3 * max(0.0, abs(a["M_mNm"][1]) - 1.0) - 1.0 * max(0.0, abs(a["F"][0]) / (L0 * 9.81e-3) - 0.25))
@@ -93,6 +94,7 @@ if __name__ == "__main__":
     ap.add_argument("--sigma", type=float, default=0.12, help="in units of each gene's range")
     ap.add_argument("--cap", type=float, default=190.0, help="peak crank torque [mNm]")
     ap.add_argument("--lift", type=float, default=21.0, help="lift capacity the bird must reach [grams]"); ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--power", type=float, default=0.0, help="W: minimise motoring power / this instead of peak torque")
     a = ap.parse_args()
     from codesign_flight import Space
     space = Space(a.tg, SCAL)
@@ -108,7 +110,7 @@ if __name__ == "__main__":
                 Z[1] = np.array(best["z"])
             tgs = [write(space, z, a.out / "cands" / f"g{gen:03d}_{i:03d}", a.control) for i, z in enumerate(Z)]
             res = pool.map(one, [(tg, a.control, z[-1]) for tg, z in zip(tgs, Z)], chunksize=1)
-            fit = np.array([fitness(r, a.cap, a.lift) for r in res]); order = np.argsort(-fit)
+            fit = np.array([fitness(r, a.cap, a.lift, a.power) for r in res]); order = np.argsort(-fit)
             for i in order:
                 log.write(json.dumps(dict(gen=gen, i=int(i), fit=float(fit[i]), z=[float(x) for x in Z[i]], **res[i])) + "\n")
             log.flush()
