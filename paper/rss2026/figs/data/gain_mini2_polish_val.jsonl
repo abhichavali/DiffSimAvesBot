@@ -3,3 +3,4 @@
 {"tag": "learned", "cost_mean": 71.09158325195312, "cost_median": 61.739959716796875, "survived": 32, "n": 32, "tilt_max_median": 10.583972930908203, "it": 5}
 {"tag": "learned", "cost_mean": 39.307334899902344, "cost_median": 29.851905822753906, "survived": 32, "n": 32, "tilt_max_median": 9.22667121887207, "it": 10}
 {"tag": "learned", "cost_mean": 45.30851745605469, "cost_median": 37.56016159057617, "survived": 32, "n": 32, "tilt_max_median": 9.353199005126953, "it": 15}
+{"tag": "learned", "cost_mean": 29.377643585205078, "cost_median": 24.061336517333984, "survived": 32, "n": 32, "tilt_max_median": 9.203028678894043, "it": 20}

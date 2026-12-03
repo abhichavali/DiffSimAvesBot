@@ -77,9 +77,10 @@ and on CPU with verify's pushes the tuned gain is worse than the LQR (13.6 deg, 
 From zero (`--init zero --lr 0.01 --schedule 4:40 8:50 ...`, stopped at step 100): validation mean / median 82 / 70 at
 step 90 with 32 of 32 flights surviving (LQR 271 / 52, 30 of 32); it worsened to 360 at step 100, after the switch to
 12-wingbeat flights. A polish stage from step 90 (`--init-gain m2_zero/gain_it0090.npz --lr 0.002 --batch 16 --tchunk 64
---schedule 12:20`) reached 39 / 30 at its step 10 and 45 / 38 at step 15. That step-10 gain is
-`designs/hummer/free-mini2/hover_learned.npz`. On CPU with verify's pushes: tilt 7.1 deg (LQR 12.0), drift 130 mm (85),
-cranks at the 400 mNm limit after each push (LQR 108 mNm); without pushes 0.3 deg and 19 mm over 120 wingbeats. The
+--schedule 12:20`) reached 39 / 30 at its step 10, 45 / 38 at step 15 and 29 / 24 at step 20. The step-20 gain is
+`designs/hummer/free-mini2/hover_learned.npz`. On CPU with verify's pushes: tilt 7.0 deg (LQR 12.0), drift 59 mm (85),
+cranks at the 400 mNm limit after each push (LQR 108 mNm); without pushes 0.2 deg and 15 mm over 120 wingbeats. The
+step-10 gain: 7.1 deg, 130 mm. The
 step-90 gain before the polish: 7.1 deg, 73 mm, last-20 mean tilt 4.1 deg. Candidate 82 (47.6 W/N) has no forward
 trim. One generation from the 16 Hz hand-search candidate (run cf5) gave 35.0 W/N at 1.5 m/s and 40.2 W/N at 2.0 m/s
 on the GPU model; that base loses every maneuver on CPU, so the run was stopped.
