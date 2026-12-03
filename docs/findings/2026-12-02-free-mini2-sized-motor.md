@@ -47,7 +47,10 @@ With sigma 0.02 (run cf6, 4 generations, 35 to 39 min each, 11 to 13 of 24 hover
 produced candidate 73: 53.8 W/N, 73 mNm and a 2.5 m/s top trim speed at 188 mNm on the GPU model, against the base's
 56.1 W/N, 87 mNm and 0.5 m/s on the same ladder. Promoted as `designs/hummer/free-mini2-codesign`. CPU check: lift equals
 weight at its trim (18.61 Hz, first-harmonic depths up to 20%), 12.22 W, peak 62 mNm, stroke 146 deg, ARX(2) error
-0.022, pushes recovered with a 6.7 deg peak tilt and torque never above 92 mNm. Candidate 82 (47.6 W/N) has no forward
+0.022, pushes recovered with a 6.7 deg peak tilt and torque never above 92 mNm. Forward flight on CPU: its hover needs harmonics, so the schedule's hover row must be trimmed in the ladder's own
+pattern (`opt/mini/ladder.py <dir> 0.0`, 20 iterations; `msched.py build` now lets a ladder row replace the plain hover
+row). With that it flies hover to 1.5, 2 and 2.25 m/s and back (2.25: 446 wingbeats, 64 mm, 7.9 deg, 290 mNm, 40 W;
+2.0: 259 mNm, 35.3 W); the cos_t4 trim fails at 2.5 m/s (303 mNm). Candidate 82 (47.6 W/N) has no forward
 trim. One generation from the 16 Hz hand-search candidate (run cf5) gave 35.0 W/N at 1.5 m/s and 40.2 W/N at 2.0 m/s
 on the GPU model; that base loses every maneuver on CPU, so the run was stopped.
 

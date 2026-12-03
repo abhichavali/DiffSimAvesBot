@@ -3,7 +3,7 @@ name = bi-shoulder
 # 2026-12-02; finding 2026-12-02-free-mini2-sized-motor). 14 geometry genes moved by at most 5%; its hover trim uses
 # the flap frequency and first-harmonic depths (control.tg). 23.1 g, 18.61 Hz, 146 deg stroke, 62 mNm, 12.2 W
 # (53.8 W/N) on CPU; hover_arx.npz recovers verify's pushes with a 6.7 deg peak tilt. On the GPU model it trims to
-# 2.5 m/s at 188 mNm. The notes below are free-mini's and its ancestors'.
+# 2.5 m/s at 188 mNm; on CPU it flies hover to 2.25 m/s and back (sched_fwd.npz with control_pat.tg). The notes below are free-mini's and its ancestors'.
 # FREE-MINI: the free bird at the size of the NSF project description (2026-11-29; finding
 # 2026-11-29-free-mini-redesign). designs/hummer/free-fast with the joint and drive scaled by 0.4 (world scale 0.16), a
 # 100 mm x 50 mm wing (assets/free-mini/wing.stl), pull-only tendons, 10x the structural tendon damping and 3x the pitch

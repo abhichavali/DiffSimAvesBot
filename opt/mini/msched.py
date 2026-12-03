@@ -61,7 +61,7 @@ def build(argv):
         trials = int(argv[argv.index("--trials") + 1])
     d = Path(argv[0]); tg = str(d / "shoulder.tg")
     pat0 = argv[argv.index("--control") + 1] if "--control" in argv else str(d / "control_pat.tg")
-    lad = {(0, 0.0): dict(v=0.0, axis="f", g=0.0, pitch_deg=0.0, alpha=0.0, ok=True, peak=0.0, ctl0=pat0)}
+    lad = {(0, 0.0): dict(v=0.0, axis="f", g=0.0, pitch_deg=0.0, alpha=0.0, ok=True, peak=float("inf"), ctl0=pat0)}   # plain hover, unless a ladder trims v = 0
     for p in argv[1:]:
         name, _, pat = p.partition(":")
         if name.endswith(".json"):
