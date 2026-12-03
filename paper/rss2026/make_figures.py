@@ -66,7 +66,10 @@ def model():
             * (wg.root_offset + wg.length) for s in "LR"]
     kj = float(re.search(r"^\s*scale\s*=\s*([0-9.]+)", tg.read_text(), re.M).group(1)) / 0.4
     k = math.sqrt(float(np.linalg.norm(rest[0] - rest[1])) / 0.7061 * kj)
+    small = kj < 1                 # the small bird: a larger skin set lower and forward, so the wings sit at its shoulders
+    k *= 1.45 if small else 1.0
     torso = (hinge[0] + hinge[1]) / 2 + k * (np.array(flying.TORSO_POS) - np.array([0.0472, 0.0, 0.2618]))
+    torso = torso + (np.array([0.012, 0.0, -0.03]) if small else 0.0)
     root = flying.ET.fromstring(flying.add_visual_bird(flying.shrink_pillar_visual(
         flying.to_airframe(compile_file(tg)), stub=0.022 * kj), body_scale=k, torso_pos=tuple(torso)))
     world = root.find("worldbody")
