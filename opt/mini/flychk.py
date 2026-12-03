@@ -1,7 +1,7 @@
 """flychk.py <dir> <controller npz> [beats] [limit N m]: one closed-loop flight with verify_hover's pushes, recording every
 step: crank torque and motoring power, and the left wing's stroke angle (is it still a flapping stroke in free flight?).
-With a limit, the cranks are torque-limited after release (as opt/cruise/schedule.py --limit)."""
-import math, sys
+With a limit, the cranks are torque-limited after release (as opt/cruise/schedule.py --limit). Env DT_MS (0.02): the time step."""
+import math, os, sys
 from argparse import Namespace
 from pathlib import Path
 import numpy as np
@@ -14,7 +14,8 @@ beats = int(sys.argv[3]) if len(sys.argv) > 3 else 120
 limit = float(sys.argv[4]) if len(sys.argv) > 4 else 0.0
 push = float(sys.argv[5]) if len(sys.argv) > 5 else 1.0          # x verify_hover's pushes; 0 = none
 tg, ctl = d / "shoulder.tg", d / "control.tg"
-bird, rel, fp = E.load(tg, ctl, 0.02)
+DT = float(os.environ.get("DT_MS", 0.02))
+bird, rel, fp = E.load(tg, ctl, DT)
 m = bird.model
 if limit:
     ids = rel.sim.crank_ids
@@ -34,7 +35,7 @@ def rec(self):
 L.Drive.step = rec
 a = Namespace(open_loop=False, lqr=None, ctrl=d / name, obs=None, mode="lqg", process_scale=1.0, noise_scale=None,
               pos_noise_scale=1.0, pos_latency_ms=0.0, att_mode=None, seed=0)
-tr, _, _ = E.fly(E.spec_from_args(a, ctl), tg, ctl, 0.02, beats, kicks={k: v * push for k, v in E.VERIFY_PUSHES.items()} if push else None)
+tr, _, _ = E.fly(E.spec_from_args(a, ctl), tg, ctl, DT, beats, kicks={k: v * push for k, v in E.VERIFY_PUSHES.items()} if push else None)
 r = np.array(rows); n = len(r) // (len(tr) - 1); r = r[:n * (len(tr) - 1)].reshape(-1, n, 3)
 az = np.unwrap(r[:, :, 2].ravel()).reshape(-1, n)
 tilt = np.degrees(np.linalg.norm(tr[:, 3:5], axis=1))

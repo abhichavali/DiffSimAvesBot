@@ -50,7 +50,30 @@ weight at its trim (18.61 Hz, first-harmonic depths up to 20%), 12.22 W, peak 62
 0.022, pushes recovered with a 6.7 deg peak tilt and torque never above 92 mNm. Forward flight on CPU: its hover needs harmonics, so the schedule's hover row must be trimmed in the ladder's own
 pattern (`opt/mini/ladder.py <dir> 0.0`, 20 iterations; `msched.py build` now lets a ladder row replace the plain hover
 row). With that it flies hover to 1.5, 2 and 2.25 m/s and back (2.25: 446 wingbeats, 64 mm, 7.9 deg, 290 mNm, 40 W;
-2.0: 259 mNm, 35.3 W); the cos_t4 trim fails at 2.5 m/s (303 mNm). Candidate 82 (47.6 W/N) has no forward
+2.0: 259 mNm, 35.3 W); the cos_t4 trim fails at 2.5 m/s (303 mNm). 
+Discretization checks (2026-12-03; controllers, trims and schedules unchanged from 0.02 ms Euler; `INTEGRATOR` env in
+`hover.launch.load_bird`, `DT_MS` in `opt/mini/flychk.py`, `msched.py fly --dt-ms`):
+
+| | free-mini2 | free-mini2-codesign |
+|---|---|---|
+| tethered lift / power / peak, Euler 0.02, 0.01, 0.005 ms | within 0.3%, power and peak unchanged | 227.5, 226.4, 225.9 mN; 12.22 W; 62.4, 62.1, 62.0 mNm |
+| tethered, RK4 0.02 ms | 227.1 mN, 13.21 W, 86.7 mNm | 227.8 mN, 12.22 W, 59.0 mNm |
+| tethered lift, implicitfast 0.02, 0.01, 0.005, 0.0025 ms | 212.9, 220.0, 223.1, 224.6 mN | 214.1, 221.5, 224.3, 225.1 mN |
+| pushed hover, Euler 0.01 / 0.015 / 0.025 ms | recovers | recovers, tilt 6.5 / 6.4 / 9.2 deg |
+| pushed hover, RK4 0.02 ms | recovers, 12.6 deg | recovers, 6.7 deg |
+| pushed hover, implicitfast 0.02 / 0.005 / 0.0025 ms | lost at 13 wb / lost at 70 wb / recovers (11.3 deg, 266 mm) | lost at 13 wb / recovers (13.7 deg) / recovers (9.4 deg) |
+| 2 m/s forward, Euler 0.01 / 0.025 ms | flies, 41.4 / 41.3 W, 301 mNm, 105 / 55 mm | flies, 34.7 / 34.5 W, 255 / 253 mNm, 83 / 40 mm |
+| 2 m/s forward, RK4 0.02 ms | flies, 39.7 W, 284 mNm | flies, 33.3 W, 241 mNm |
+| 2 m/s forward, implicitfast 0.02 ms | lost at 65 wb | lost at 65 wb |
+
+implicitfast's lift error is first order in the step and converges to the Euler / RK4 value (as its peak torque did on
+free-fast); at 0.02 ms it is 6% short of weight, so a trim made with Euler does not hold there.
+
+Learned gain on free-mini2 (`opt/mini/learn_memory_gain.py --init lqr --schedule 12:30 --limit 0.4`, GPU): at the
+free-mini step `--lr 0.02` the first Adam step breaks the LQR (validation 810 against 263). At `--lr 0.002` the mean
+validation cost ends at 208 against 269 (31 against 30 of 32 flights surviving) but the median doubles (103 against 52),
+and on CPU with verify's pushes the tuned gain is worse than the LQR (13.6 deg, 294 mm, 365 mNm against 12.0 deg, 85 mm,
+108 mNm). Candidate 82 (47.6 W/N) has no forward
 trim. One generation from the 16 Hz hand-search candidate (run cf5) gave 35.0 W/N at 1.5 m/s and 40.2 W/N at 2.0 m/s
 on the GPU model; that base loses every maneuver on CPU, so the run was stopped.
 

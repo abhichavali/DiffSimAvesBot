@@ -18,7 +18,7 @@ The policy reads it directly, or through a sensor model (``fly(..., sensor=hover
 from __future__ import annotations
 
 import copy
-import math
+import math, os
 from dataclasses import dataclass
 
 import mujoco
@@ -99,7 +99,7 @@ def load_bird(tg, *, control=None, dt_ms=None, theta_g=0.0) -> Bird:
     dt_ms = morph.world.timestep * 1e3 if dt_ms is None else dt_ms
     ctl = load_control(control) if control else load_control_for_morphology(tg)
     m = mujoco.MjModel.from_xml_string(flying.to_airframe(compile_file(tg)))
-    m.opt.integrator = mujoco.mjtIntegrator.mjINT_EULER
+    m.opt.integrator = getattr(mujoco.mjtIntegrator, "mjINT_" + os.environ.get("INTEGRATOR", "EULER"))   # env: integrator checks only
     wf = ctl.omega * math.exp(theta_g)
     m.opt.timestep = 2 * math.pi / wf / round(2 * math.pi / wf / (dt_ms * 1e-3))
     j = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, flying.AIRFRAME_FREEJOINT)
