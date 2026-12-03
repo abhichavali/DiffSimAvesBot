@@ -77,7 +77,7 @@ def build(argv):
         v_vec, f = cruise_fly.write_trim(tg, e["ctl0"], e, ctl, axes)
         theta = load_flight_policy(Path(e["ctl0"])).theta * e["alpha"]; theta[0] = e["g"]
         with Pool(min(trials, os.cpu_count() - 2), initializer=init, initargs=(tg, str(ctl), v_vec, f / 5.5)) as pool:
-            data = [x for x in pool.map(sysid.trial, [(s, 8) for s in range(trials)], chunksize=1) if x is not None]
+            data = [x for x in pool.map(sysid.trial, [(s, int(os.environ.get("SYSID_BEATS", 8))) for s in range(trials)], chunksize=1) if x is not None]
             q_ref, x_orbit = pool.apply(cruise_fly._orbit, (None,))
         nu = data[0][1].shape[1]; cut = int(0.8 * len(data))
         W = sysid.fit(data[:cut], 2); Phi, Y = sysid.regress(data[cut:], 2)

@@ -242,6 +242,10 @@ uv run python -m tests.golden check [--quick]      # behavior check (see below)
   do not work on it (trim it with `opt/mini/dtrim.py`, control it with `opt/mini/sysid.py`'s `--ctrl` file `hover_arx.npz`), the `opt/` tools need
   `--dt-ms 0.02` / `DT_MS=0.02`, and any search at this size must check the stroke angle: without that check it finds a rotor (the wing turning full
   revolutions, which the model allows because tendons pass through each other).
+- `designs/hummer/free-mini2/` is `free-mini` at 0.21 m tip to tip with the crank motor sized for the bird (`disk { damping, armature, kv }` x0.16;
+  finding `2026-12-02-free-mini2-sized-motor`): 23.1 g, 19.41 Hz, 87 mNm, 13.2 W; it recovers pushes inside 108 mNm and flies 2 m/s forward, reverse and up
+  and 1 m/s down (`sched_fwd.npz`, `sched_axes.npz`, `opt/mini/msched.py fly`). With the light rotor, identify with `KICK_SCALE=0.1 U_STD=0.002` and 6-beat
+  flights (`opt/mini/sysid.py`), and build a schedule from one trim pattern only.
 - **Any change to the free bird or its physics invalidates its policy**: re-derive it
   (trim -> LQR -> distill -> verify, ~3 min on a laptop, or `opt/hover_gpu.py derive --trim` on a GPU) with the
   `free-flight-policy` skill. The command policy too (`opt/hover_cmd.py learn` + `export`).

@@ -1,0 +1,20 @@
+# control.tg + the trim pattern sinmix at 4% depth: opt/cruise's alpha scales it (0 = hover).
+bird = hummer
+harmonics = 1
+fundamental_frequency = 19.4117284644 Hz
+a0 = 121.9674870742
+a_1 = 0
+b_1 = 0
+# per-crank harmonics [rad/s] (the shared a_n/b_n above are unused by this file)
+a_1.L_t1 = 0
+b_1.L_t1 = -4.878699483
+a_1.L_t4 = 0
+b_1.L_t4 = 4.878699483
+a_1.R_t1 = 0
+b_1.R_t1 = -4.878699483
+a_1.R_t4 = 0
+b_1.R_t4 = 4.878699483
+# free-flight policy (hover.policy)
+hover_attitude = 0.99045174358 -9.11758904345e-10 -0.137859869572 1.11697373019e-10
+phase_lock = 20
+cradle_hz = 3.52941

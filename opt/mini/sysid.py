@@ -18,8 +18,9 @@ from hover import launch as L
 from hover import lqr as Q
 from hover import reduced as Rd
 
-KICK = np.r_[np.zeros(3), [0.02] * 3, [0.03] * 3, [0.3] * 3]          # att (rad), vel (m/s), w (rad/s) std
-U_STD = 0.008
+# KICK_SCALE / U_STD env: a bird with a light crank rotor is faster open loop and needs smaller excitation to stay linear
+KICK = float(os.environ.get("KICK_SCALE", 1.0)) * np.r_[np.zeros(3), [0.02] * 3, [0.03] * 3, [0.3] * 3]   # att (rad), vel (m/s), w (rad/s) std
+U_STD = float(os.environ.get("U_STD", 0.008))
 R_LIST = [float(x) for x in os.environ.get("R_LIST", "0.05,0.02,0.01,0.005").split(",")]   # LQR input tolerances (hover.lqr.cost)
 LAT = np.array([1, 3, 5, 7, 9, 11]); LON = np.array([0, 2, 4, 6, 8, 10])   # y, roll, yaw, vy, wx, wz | x, z, pitch, vx, vz, wy
 

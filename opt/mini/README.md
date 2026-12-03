@@ -17,6 +17,8 @@ tool here steps at 0.02 ms (`DT_MS=0.02`); they reuse `opt/codesign_flight.Space
 | `pat.py` | which steady harmonic gives a pitching moment, and at what torque cost |
 | `ladder.py` | `opt/cruise/cruise.py`'s trim ladder with a harmonic pitch pattern as the third trim variable |
 | `msched.py` | `opt/cruise/schedule.py` with the model with memory: build the speed schedule, fly it |
+| `mkseed2.py` | `free-mini2`'s seed: `free-mini` at 0.21 m span with the crank motor's damping, rotor inertia and servo gain x0.16 |
+| `lookcmp.py` | render designs side by side at rest pose, framed by bird size (the look check against free-fast) |
 | `learn_memory_gain.py` | GPU: learn the gain with one wingbeat of memory through the differentiable flight |
 
 ```bash
@@ -36,3 +38,7 @@ What does not carry over from the 0.70 m birds: `hover.trim` (its harmonic trim 
 mispredicts the lateral motion; the crank rotors hold several times the bird's angular momentum).
 
 Forward flight and the battery height: finding `2026-11-29-free-mini-battery-height-tradeoff`.
+
+free-mini2 (finding `2026-12-02-free-mini2-sized-motor`): `mkseed2.py`, then `dtrim.py`, then `KICK_SCALE=0.1 U_STD=0.002 sysid.py D 600 6`;
+ladders and schedules as above with `SYSID_BEATS=6` and one trim pattern per schedule. `es4.py --power W` minimises motoring power instead
+of peak torque; check any result in free flight, the cradle score alone overfits.

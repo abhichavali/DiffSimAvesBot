@@ -42,3 +42,27 @@ def test_free_mini_controller_loads():
     assert np.abs(np.linalg.eigvals(ctl["Az"] - ctl["Bz"] @ ctl["K"])).max() < 1
     policy = reduced.LinearController(ctl)
     assert policy(np.zeros(12)).shape == (9,) and np.abs(policy(np.zeros(12))[1:]).max() < 1e-3
+
+
+MINI2 = DESIGN.parent / "free-mini2"
+
+
+def test_free_mini2_has_the_sized_motor_and_the_planned_span():
+    """free-mini2: 0.2 m class span, crank bearing damping and rotor inertia x0.16, controller and schedules load."""
+    morph = load_morphology(MINI2 / "shoulder.tg")
+    assert morph.motors.disk.damping == 0.00016 and morph.motors.disk.armature == 0.000016
+    model = mujoco.MjModel.from_xml_string(flying.to_airframe(compile_file(MINI2 / "shoulder.tg")))
+    j = model.joint("L_t1_disk_hinge")
+    assert model.dof_damping[j.dofadr[0]] == 0.00016 and model.dof_armature[j.dofadr[0]] == 0.000016
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    wing = load_wing_geometry(morph)
+    hinges = [data.xpos[model.body(f"{s}_wing").id] for s in "LR"]
+    span = np.linalg.norm(hinges[0] - hinges[1]) + 2 * (wing.root_offset + wing.length)
+    assert 0.020 < model.body_mass.sum() < 0.030 and 0.19 < span < 0.22
+    fp = load_flight_policy(MINI2 / "control.tg")
+    assert 10 < fp.control.omega / (2 * np.pi) < 20
+    ctl = reduced.load_controller(MINI2 / "hover_arx.npz")
+    assert np.abs(np.linalg.eigvals(ctl["Az"] - ctl["Bz"] @ ctl["K"])).max() < 1
+    for f in ("sched_fwd.npz", "sched_axes.npz"):
+        assert (MINI2 / f).exists()

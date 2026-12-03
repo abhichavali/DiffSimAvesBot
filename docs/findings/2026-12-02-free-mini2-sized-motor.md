@@ -1,0 +1,55 @@
+---
+title: With a crank motor sized for the bird, the target-scale design hovers at 13 W inside 200 mNm and flies 2 m/s on every axis but down
+date: 2026-12-02
+status: current
+tags: [free-flight, design, cpu, gpu, control, cruise, codesign]
+---
+
+## Finding
+`designs/hummer/free-mini2` is `free-mini` at 0.21 m tip to tip (86 x 54 mm wing, hinges 30 mm apart) with the crank
+disk's bearing damping, rotor inertia and servo gain scaled by 0.16, the square of the crank radius scale
+(`disk { damping, armature, kv }`; `opt/mini/mkseed2.py`). `free-mini` kept the 0.70 m birds' motor model, and that
+model was the cause of its two problems (63 W, no forward flight).
+
+| | free-mini | free-mini2 |
+|---|---|---|
+| span, mass | 0.25 m, 22.2 g | 0.21 m, 23.1 g |
+| hover | 19.41 Hz, 139 deg stroke | 19.41 Hz, 150 deg stroke |
+| tethered peak crank torque | 189 mNm | 87 mNm |
+| motoring power | 63.2 W (290 W/N) | 13.2 W (58 W/N) |
+| pushed hover (verify's pushes, cranks limited to 400 mNm) | tilt 16.5 deg, torque at the limit | tilt 12.0 deg, torque never above 108 mNm |
+| closed-loop flight | hover only | 2 m/s forward, 2 m/s reverse, 2 m/s up, 1 m/s down |
+
+- Hover: `hover_arx.npz` (ARX(2) LQR on the sine depths, r 0.02) flies 120 wingbeats with verify's pushes, pos max 85 mm.
+- Forward: `sched_fwd.npz` flies hover to 2 m/s and back at 0.25 m/s^2: 412 wingbeats, 19.3 m, tracking error 75 mm,
+  attitude error 5.0 deg, 19.4 to 24.1 Hz, 41.7 W and 304 mNm at 2 m/s. At 2.5 m/s it is lost; the tethered trim there
+  needs 424 mNm.
+- Other axes: `sched_axes.npz` flies 2 m/s in reverse (tracking 59 mm, 149 mNm), 2 m/s up (322 mm, 288 mNm) and 1 m/s
+  down (329 mm, 132 mNm). 2 m/s down is lost.
+
+Three things had to change for the light rotor:
+- **Identification needs a tenth of the excitation.** With `sysid.py`'s old kicks and input noise the 8-beat flights
+  leave the linear range (the open-loop bird is faster without the rotor's momentum): one-step longitudinal error
+  0.30, and the LQR loses every push. With `KICK_SCALE=0.1 U_STD=0.002` and 6-beat flights the error is 0.13 and
+  every push is recovered.
+- **One trim pattern per schedule.** The cheaper of the two pitch patterns per speed switched from `sinmix` to
+  `cos_t4` between 1.75 and 2.0 m/s, and every flight through the switch was lost. A forward schedule built from
+  `cos_t4` alone flies to 2 m/s. `sinmix` alone is lost at 1.3 m/s.
+- **A cradle-only search overfits.** `es4.py --power` on this design reached 6.4 W at 13.7 Hz (25 W/N) in 38
+  generations, but that design's free-flight wingbeat is irregular: model error 0.30 at the smallest excitation,
+  hover lost at 60 wingbeats. The best candidate with a regular wingbeat (16.0 Hz, 8.8 W, 36 W/N, 25.2 g) hovers 400
+  wingbeats and recovers the pushes, and loses every maneuver. Flight checks have to be in the loop.
+
+GPU co-design (`opt/codesign_flight.py`, one RTX 5090): started from `free-mini2`, three generations of population 24
+at sigma 0.06 left the front at the base design (56.4 W/N at 0.5 m/s, 103 W/N at 1.5 m/s); its hover trim converged
+on 1 to 5 candidates per generation.
+
+## Evidence
+`opt/runs_mini/phase3/` (gitignored): `a2.tgz` (pipeline dirs `a2` = free-mini2, `sB` = its identification, `a60.00` =
+the 16 Hz candidate, and all logs), `cf4.tgz` (the co-design run). Local re-runs of the committed files:
+`opt/mini/flychk.py designs/hummer/free-mini2 hover_arx.npz 120 0.4 1` and
+`opt/mini/msched.py fly D/shoulder.tg D/control_pat.tg D/sched_fwd.npz --limit 0.4 --v 2 --accel 0.25`.
+
+## Caveats
+The 0.16 factor is a scaling rule, not a measured motor. `free-mini2` was not searched: it is `free-mini`'s net with
+a smaller wing, so its 150 deg stroke and 19.4 Hz are inherited. Flights use the true state.

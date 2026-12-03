@@ -3,7 +3,7 @@
 
     PYTHONPATH=src uv run python paper/rss2026/make_data.py [bench] [flight]
 
-Writes paper/rss2026/figs/data/{bench,flight}.npz; make_figures.py plots them. The design is designs/hummer/free-mini
+Writes paper/rss2026/figs/data/{bench,flight}.npz; make_figures.py plots them. The design is designs/hummer/free-mini2
 (env DESIGN=designs/hummer/free-fast re-makes the 0.70 m bird's data), stepped at its own world.timestep.
 """
 import math
@@ -18,7 +18,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src")]
 OUT = Path(__file__).resolve().parent / "figs" / "data"
-DESIGN = ROOT / os.environ.get("DESIGN", "designs/hummer/free-mini")
+DESIGN = ROOT / os.environ.get("DESIGN", "designs/hummer/free-mini2")
 TG, CONTROL = DESIGN / "shoulder.tg", DESIGN / "control.tg"
 
 
@@ -103,7 +103,9 @@ def flight(beats=120):
         a.__dict__.update(kw)
         return E.spec_from_args(a, CONTROL)
 
-    runs = {"open": (spec(open_loop=True), None), "lqr": (spec(lqr=DESIGN / "lqr.npz"), E.VERIFY_PUSHES)}
+    runs = {"open": (spec(open_loop=True), None)}
+    if (DESIGN / "lqr.npz").exists():
+        runs["lqr"] = (spec(lqr=DESIGN / "lqr.npz"), E.VERIFY_PUSHES)
     if (DESIGN / "hover_arx.npz").exists():              # free-mini: the controller on the model with memory
         runs["arx"] = (spec(ctrl=DESIGN / "hover_arx.npz"), E.VERIFY_PUSHES)
     runs.update({name: (spec(lqr=DESIGN / f), E.VERIFY_PUSHES) for name, f in

@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src")]
 FIGS = Path(__file__).resolve().parent / "figs"
 DATA = FIGS / "data"
-DESIGN = ROOT / os.environ.get("DESIGN", "designs/hummer/free-mini")   # DESIGN=designs/hummer/free-fast: the 0.70 m bird
+DESIGN = ROOT / os.environ.get("DESIGN", "designs/hummer/free-mini2")   # DESIGN=designs/hummer/free-fast: the 0.70 m bird
 
 BLUE, ORANGE, GREEN, RED, PURPLE, SKY, GREY = "#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#555555"
 plt.rcParams.update({"font.family": "serif", "font.serif": ["Times New Roman", "Times", "DejaVu Serif"],
@@ -246,8 +246,11 @@ def results():
     t = lambda tr: np.arange(len(tr)) * float(z["beat_s"])
     ax[2].semilogy(t(z["open"]), tilt(z["open"]), color=GREY, label="open loop")
     if "arx" in z:                                      # free-mini: the memoryless LQR fails, the one with memory holds
-        ax[2].semilogy(t(z["lqr"]), tilt(z["lqr"]), color=ORANGE, lw=0.8, label="LQR, no memory")
+        if "lqr" in z:
+            ax[2].semilogy(t(z["lqr"]), tilt(z["lqr"]), color=ORANGE, lw=0.8, label="LQR, no memory")
         ax[2].semilogy(t(z["arx"]), tilt(z["arx"]), color=BLUE, label="LQR, 1-beat memory")
+        if "learned" in z:
+            ax[2].semilogy(t(z["learned"]), tilt(z["learned"]), color=RED, lw=0.8, label="learned gain")
     else:
         ax[2].semilogy(t(z["lqr"]), tilt(z["lqr"]), color=BLUE, label="LQR")
         ax[2].semilogy(t(z["diffsim"]), tilt(z["diffsim"]), color=RED, lw=0.8, label="learned gain")
@@ -262,17 +265,18 @@ def results():
                  facecolor="w", framealpha=0.9, edgecolor="none")
 
     # (d) hover -> 5 m/s -> hover under the speed-scheduled gain
-    g = np.load(ROOT / "opt/runs_cf/sched/fly5.npy")
+    mini = (DATA / "fly_fwd.npy").exists()               # the target-scale flight (opt/mini/msched.py fly --log), else the 0.70 m one
+    g = np.load(DATA / "fly_fwd.npy" if mini else ROOT / "opt/runs_cf/sched/fly5.npy")
     tt = np.cumsum(g[:, 8]) - g[:, 8]
     ax[3].plot(tt, g[:, 2], color="k", lw=0.5, ls="--", label="commanded")
     ax[3].plot(tt, g[:, 3], color=BLUE, label="flown")
     ax[3].set_xlabel("time (s)"); ax[3].set_ylabel("forward speed (m/s)")
-    ax[3].set_ylim(-0.2, 8.6); ax[3].set_xlim(0, tt[-1])
+    ax[3].set_ylim(-0.1, 3.6 if mini else 8.6); ax[3].set_xlim(0, tt[-1])
     ax2 = ax[3].twinx()
     ax2.spines["right"].set_visible(True)
     ax2.plot(tt, g[:, 9], color=RED, lw=0.8, label="crank power")
     ax2.set_ylabel("crank power (W)", color=RED); ax2.tick_params(axis="y", colors=RED)
-    ax2.set_ylim(0, 32.2); ax2.set_yticks([0, 10, 20])
+    ax2.set_ylim(0, 75 if mini else 32.2); ax2.set_yticks([0, 20, 40] if mini else [0, 10, 20])
     h = ax[3].get_legend_handles_labels(); h2 = ax2.get_legend_handles_labels()
     ax[3].legend(h[0] + h2[0], h[1] + h2[1], loc="upper left", ncol=2, columnspacing=0.8, handlelength=1.4,
                  borderaxespad=0.1, labelspacing=0.2)
@@ -284,7 +288,7 @@ def results():
     print(f"co-design r1: {len(rows)} feasible candidates, generations 0..{gen.max()}, baseline "
           f"{base['hover_W_per_N']:.1f} W/N at {base['v_max']} m/s, best {wn.min():.1f} W/N")
     print(f"gain learning: zero {cost(val['zero'])[0]:.0f} -> {cost(val['zero'])[-1]:.2f}, tune {lqr:.2f} -> {cost(val['tune'])[-1]:.2f}")
-    print(f"flight: open loop lost at wingbeat {len(z['open']) - 1}; LQR lost at {len(z['lqr']) - 1}; pushed tilt max "
+    print(f"flight: open loop lost at wingbeat {len(z['open']) - 1}; LQR lost at {len(z['lqr']) - 1 if 'lqr' in z else 'n/a'}; pushed tilt max "
           f"{tilt(best).max():.1f} deg, final {tilt(best)[-1]:.2f} deg; cruise {tt[-1] + g[-1, 8]:.1f} s, P max {g[:, 9].max():.1f} W")
 
 
