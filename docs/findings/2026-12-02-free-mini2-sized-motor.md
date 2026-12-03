@@ -43,10 +43,18 @@ Three things had to change for the light rotor:
 GPU co-design (`opt/codesign_flight.py`, one RTX 5090): started from `free-mini2`, three generations of population 24
 at sigma 0.06 left the front at the base design (56.4 W/N at 0.5 m/s, 103 W/N at 1.5 m/s); its hover trim converged
 on 1 to 5 candidates per generation.
+With sigma 0.02 (run cf6, 4 generations, 35 to 39 min each, 11 to 13 of 24 hover trims converging) generation 3
+produced candidate 73: 53.8 W/N, 73 mNm and a 2.5 m/s top trim speed at 188 mNm on the GPU model, against the base's
+56.1 W/N, 87 mNm and 0.5 m/s on the same ladder. Promoted as `designs/hummer/free-mini2-codesign`. CPU check: lift equals
+weight at its trim (18.61 Hz, first-harmonic depths up to 20%), 12.22 W, peak 62 mNm, stroke 146 deg, ARX(2) error
+0.022, pushes recovered with a 6.7 deg peak tilt and torque never above 92 mNm. Candidate 82 (47.6 W/N) has no forward
+trim. One generation from the 16 Hz hand-search candidate (run cf5) gave 35.0 W/N at 1.5 m/s and 40.2 W/N at 2.0 m/s
+on the GPU model; that base loses every maneuver on CPU, so the run was stopped.
 
 ## Evidence
 `opt/runs_mini/phase3/` (gitignored): `a2.tgz` (pipeline dirs `a2` = free-mini2, `sB` = its identification, `a60.00` =
-the 16 Hz candidate, and all logs), `cf4.tgz` (the co-design run). Local re-runs of the committed files:
+the 16 Hz candidate, and all logs), `cf4.tgz`, `cf5.tgz` (the earlier co-design runs), `box4_final.tgz` (everything on the box at the end, run cf6 included;
+its archive is `paper/rss2026/figs/data/codesign_mini.jsonl`). Local re-runs of the committed files:
 `opt/mini/flychk.py designs/hummer/free-mini2 hover_arx.npz 120 0.4 1` and
 `opt/mini/msched.py fly D/shoulder.tg D/control_pat.tg D/sched_fwd.npz --limit 0.4 --v 2 --accel 0.25`.
 

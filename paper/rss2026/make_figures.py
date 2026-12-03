@@ -215,21 +215,25 @@ def results():
     fig, ax = plt.subplots(1, 4, figsize=(FULL, 1.75), gridspec_kw={"width_ratios": [1, 1, 1, 1]})
 
     # (a) the joint morphology + flight co-design run r1: every evaluated candidate
-    rows = [json.loads(line) for line in (ROOT / "opt/runs_cf/r1/archive.jsonl").open()]
+    cm = DATA / "codesign_mini.jsonl"                   # the target-scale run (opt/runs_mini cf6), else the 0.70 m run r1
+    rows = [json.loads(line) for line in (cm if cm.exists() else ROOT / "opt/runs_cf/r1/archive.jsonl").open()]
     rows = [r for r in rows if r["ok"] and math.isfinite(r["hover_W_per_N"])]
     gen = np.array([r["gen"] for r in rows]); wn = np.array([r["hover_W_per_N"] for r in rows])
     vm = np.array([r["v_max"] for r in rows])
-    sc = ax[0].scatter(gen + np.random.default_rng(0).uniform(-0.3, 0.3, len(gen)), wn, c=vm, s=3, cmap="viridis",
-                       vmin=0, vmax=1.4, linewidths=0, rasterized=True)
+    sc = ax[0].scatter(gen + np.random.default_rng(0).uniform(-0.3, 0.3, len(gen)), wn, c=vm, s=7 if cm.exists() else 3, cmap="viridis",
+                       vmin=0, vmax=2.5 if cm.exists() else 1.4, linewidths=0, rasterized=True)
     base = next(r for r in rows if r["id"] == 0)
     ax[0].axhline(base["hover_W_per_N"], color="k", lw=0.5, ls="--")
-    ax[0].text(44, base["hover_W_per_N"] - 1, "baseline", ha="right", va="top", fontsize=6.2)
+    ax[0].text(*((-0.35, base["hover_W_per_N"] - 1.5) if cm.exists() else (44, base["hover_W_per_N"] - 1)), "baseline",
+               ha="left" if cm.exists() else "right", va="top", fontsize=6.2)
     cax = ax[0].inset_axes([0.4, 0.87, 0.56, 0.04])
-    cb = fig.colorbar(sc, cax=cax, orientation="horizontal", ticks=[0, 0.7, 1.4])
+    cb = fig.colorbar(sc, cax=cax, orientation="horizontal", ticks=[0, 1.25, 2.5] if cm.exists() else [0, 0.7, 1.4])
     cax.set_title("top trim speed (m/s)", fontsize=6.2, pad=2)
     cb.outline.set_linewidth(0.4); cax.tick_params(width=0.4, length=1.5, labelsize=6, pad=1)
     ax[0].set_xlabel("generation"); ax[0].set_ylabel("hover power / weight (W/N)")
-    ax[0].set_ylim(30, 92)
+    ax[0].set_ylim(*((40, 135) if cm.exists() else (30, 92)))
+    if cm.exists():
+        ax[0].set_xticks(range(int(gen.max()) + 1))
 
     # (b) the hover gain learned through the differentiable flight
     val = {k: [json.loads(line) for line in (ROOT / f"opt/runs_harm/{k}/val.jsonl").open()] for k in ("zero", "tune")}
