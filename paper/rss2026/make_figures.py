@@ -133,7 +133,7 @@ def model():
     axis = lambda n, k: d.xmat[m.body(n).id].reshape(3, 3)[:, k]
     com = d.subtree_com[0]
     fig, (a0, a1) = plt.subplots(1, 2, figsize=(COL, 1.45), gridspec_kw={"width_ratios": [1, 0.92]})
-    rgb, px = shot(com, 0.95 * np.linalg.norm(tips[0] - tips[1]) / 0.70, 152, -20, 0.30)
+    rgb, px = shot(com, 0.95 * np.linalg.norm(tips[0] - tips[1]) / 0.70, *((162, -30) if small else (152, -20)), 0.30)   # the small bird from higher: its broad wing reads as spread
     crop(a0, rgb)
     (x0, y0), (x1, y1) = px(tips[0]), px(tips[1])
     lift = 190 if kj == 1 else 330                       # the small bird: its head is taller relative to the span
