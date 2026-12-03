@@ -82,7 +82,7 @@ def model():
         if m.geom(g).name.endswith("_pillar_geom"):                 # the motor: a 12 mm can
             m.geom_size[g, 0] = 0.006 * kj
             m.geom_rgba[g] = (0.22, 0.22, 0.25, 1)
-    flying.restyle_small(m, kj)                                    # wing mount, crank arms, disk thickness, battery box
+    flying.restyle_small(m, kj, payload_rgba=(0, 0, 0, 0))                                    # wing mount, crank arms, disk thickness, battery box
     d = mujoco.MjData(m)
 
     def tips(q):
@@ -133,7 +133,7 @@ def model():
     rgb, px = shot(com, 0.95 * np.linalg.norm(tips[0] - tips[1]) / 0.70, 152, -20, 0.30)
     crop(a0, rgb)
     (x0, y0), (x1, y1) = px(tips[0]), px(tips[1])
-    lift = 190
+    lift = 190 if kj == 1 else 330                       # the small bird: its head is taller relative to the span
     a0.annotate("", (x0, y0 - lift), (x1, y1 - lift), arrowprops=dict(arrowstyle="<->", lw=0.5, color="k", shrinkA=0, shrinkB=0))
     a0.text((x0 + x1) / 2, (y0 + y1) / 2 - lift - 25, f"{np.linalg.norm(tips[0] - tips[1]):.2f} m", ha="center", va="bottom", fontsize=6.5)
     a0.set_ylim(a0.get_ylim()[0], min(y0, y1) - lift - 170)
