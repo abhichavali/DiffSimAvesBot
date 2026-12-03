@@ -108,6 +108,8 @@ def flight(beats=120):
         runs["lqr"] = (spec(lqr=DESIGN / "lqr.npz"), E.VERIFY_PUSHES)
     if (DESIGN / "hover_arx.npz").exists():              # free-mini: the controller on the model with memory
         runs["arx"] = (spec(ctrl=DESIGN / "hover_arx.npz"), E.VERIFY_PUSHES)
+    if (DESIGN / "hover_learned.npz").exists():          # free-mini2: the gain learned from zero (learn_memory_gain.py)
+        runs["learned"] = (spec(ctrl=DESIGN / "hover_learned.npz"), E.VERIFY_PUSHES)
     runs.update({name: (spec(lqr=DESIGN / f), E.VERIFY_PUSHES) for name, f in
                  (("diffsim", "diffsim_gain_tune.npz"), ("diffsim_zero", "diffsim_gain_zero.npz")) if (DESIGN / f).exists()})
     out = {}

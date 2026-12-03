@@ -4,7 +4,7 @@ flight: opt/learn_harmonic_policy.py's Trainer with the policy u = clip(-G [s, s
 hover.mjx_flight.memory_policy). A memoryless gain cannot hold free-mini (finding 2026-11-29-free-mini-redesign).
 
     .venv/bin/python opt/mini/learn_memory_gain.py --dir designs/hummer/free-mini --out opt/runs_mini/gain_tune \
-        --init lqr --schedule 12:30 [--limit 0.4]
+        --init lqr --schedule 12:30 [--limit 0.4] [--lr 0.002] [--init-gain other/gain.npz]
 
 --dir holds shoulder.tg, control.tg and hover_arx.npz (the reference controller, opt/mini/sysid.py). The gain is
 learned in units of the reference's column rms (each state channel's own scale). --limit: crank torque limit [N m] in
@@ -51,6 +51,7 @@ def main():
     ap.add_argument("--tchunk", type=int, default=None); ap.add_argument("--val-n", type=int, default=32)
     ap.add_argument("--val-beats", type=int, default=40); ap.add_argument("--val-every", type=int, default=5)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--init-gain", type=Path, default=None, help="start from this saved gain (a polish stage) instead of --init")
     a = ap.parse_args()
 
     import jax.numpy as jnp
@@ -81,6 +82,8 @@ def main():
 
     g_ref = (K_ref / scale).reshape(-1)
     g = np.zeros(P) if a.init == "zero" else g_ref.copy()
+    if a.init_gain:
+        g = (np.asarray(Rd.load_controller(a.init_gain)["K"]) / scale).reshape(-1)
     t = time.time()
     # the device's peak crank torque in one pushed-off flight: does the limit bind on MJX?
     Ss, Us, As, Cs = F.fly(S, tr.ar, 8, jnp.zeros((8, 12), F.fdtype()), policy=F.memory_policy(jnp.asarray(K_ref, F.fdtype()), tr.u_max),
@@ -92,7 +95,7 @@ def main():
     print(f"validation ({a.val_n} flights x {a.val_beats} wb, compile {time.time() - t:.0f} s): ref {ref_val}", flush=True)
     with open(a.out / "val.jsonl", "a") as fh:
         fh.write(json.dumps({"it": -1, **ref_val}) + "\n")
-        if a.init == "zero":
+        if a.init == "zero" or a.init_gain:
             fh.write(json.dumps({"it": 0, **tr.validate(g, "init")}) + "\n")
     best = (np.inf, g.copy())
     for stage in a.schedule:

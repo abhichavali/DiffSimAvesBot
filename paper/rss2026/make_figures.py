@@ -236,16 +236,23 @@ def results():
         ax[0].set_xticks(range(int(gen.max()) + 1))
 
     # (b) the hover gain learned through the differentiable flight
-    val = {k: [json.loads(line) for line in (ROOT / f"opt/runs_harm/{k}/val.jsonl").open()] for k in ("zero", "tune")}
+    mini = (DATA / "gain_mini2_zero_val.jsonl").exists()      # the target-scale run (zero, then a polish stage), else free-fast's
+    files = ({"zero": DATA / "gain_mini2_zero_val.jsonl", "tune": DATA / "gain_mini2_polish_val.jsonl"} if mini else
+             {k: ROOT / f"opt/runs_harm/{k}/val.jsonl" for k in ("zero", "tune")})
+    val = {k: [json.loads(line) for line in f.open()] for k, f in files.items()}
     it = lambda v: [max(r["it"], 0) for r in v]
     cost = lambda v: [r["cost_mean"] for r in v]
     lqr = val["tune"][0]["cost_mean"]
+    if mini:                                            # the polish continues the zero run from its step 90
+        val["zero"] = [r for r in val["zero"] if r.get("tag") != "lqr_ref"]
+        val["tune"] = [dict(r, it=90 + r["it"]) for r in val["tune"] if r.get("tag") != "lqr_ref"]
     ax[1].semilogy(it(val["zero"]), cost(val["zero"]), "o-", color=BLUE, ms=2, label="from zero gain")
-    ax[1].semilogy(it(val["tune"]), cost(val["tune"]), "s-", color=RED, ms=2, label="from the LQR")
+    ax[1].semilogy(it(val["tune"]), cost(val["tune"]), "s-", color=RED, ms=2, label="step / 5, 16 flights" if mini else "from the LQR")
     ax[1].axhline(lqr, color="k", lw=0.5, ls="--")
-    ax[1].text(190, lqr * 1.15, f"LQR {lqr:.2f}", ha="right", va="bottom", fontsize=6.2)
+    ax[1].text(4 if mini else 190, lqr * (0.85 if mini else 1.15), f"LQR {lqr:.0f}" if mini else f"LQR {lqr:.2f}",
+               ha="left" if mini else "right", va="top" if mini else "bottom", fontsize=6.2)
     ax[1].set_xlabel("Adam step"); ax[1].set_ylabel("validation cost (32 flights)")
-    ax[1].legend(loc="upper right")
+    ax[1].legend(loc="lower left" if mini else "upper right")
 
     # (c) free hover on CPU: open loop, and closed loop with pushes
     z = np.load(DATA / "flight.npz")
