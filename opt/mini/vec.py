@@ -16,6 +16,7 @@ import copy
 import json
 import math
 import os
+import pickle
 import sys
 from multiprocessing import Pool
 from pathlib import Path
@@ -476,18 +477,21 @@ def _tune_flight(a):
 
 def tune(d, S, gens, pop=14, seed=3, n=0, save=None):
     """The weights that fly TUNE_FLIGHTS best (mean velocity error, tilt, path error, torque above 60 mN m), by CMA-ES. With ``n`` > 0 also n
-    random_flights, new ones every generation: a candidate's cost is then partly luck, so the search's mean is the result, and ``save`` gets it
-    after every generation."""
+    random_flights, new ones every generation: a candidate's cost is then partly luck, so the search's mean is the result. ``save`` gets it after
+    every generation, and the search's state goes next to it (.pkl): the same command goes on from there."""
     from vec_search import CMAES
     es, best = CMAES(tune_start(S), TUNE_LOW, TUNE_HIGH, .35, pop, np.random.default_rng(seed)), (math.inf, None)
+    state = Path(save).with_suffix(".pkl") if n and save else None
+    if state and state.exists():
+        es = pickle.loads(state.read_bytes())
     with Pool(NP) as pool:
-        for gen in range(gens):
+        for gen in range(es.gen, gens):
             flights = TUNE_FLIGHTS + random_flights(n, gen)
             Z = es.ask(); f = np.array(pool.map(_tune_flight, [(d, S, z, t) for z in Z for t in flights], chunksize=1)).reshape(pop, -1).sum(1)
             es.tell(f + es.penalty); best = min(best, (f.min(), Z[f.argmin()]), key=lambda b: b[0])
             print(f"generation {gen}: best {best[0]:.2f}, this one {f.min():.2f}, median {np.median(f):.2f}, step {es.sigma:.2f}", flush=True)
-            if n and save:
-                np.savez(save, **tuned(S, es.mean))
+            if state:
+                np.savez(save, **tuned(S, es.mean)); tmp = state.with_suffix(".tmp"); tmp.write_bytes(pickle.dumps(es)); tmp.replace(state)
     return tuned(S, es.mean if n else best[1])
 
 
