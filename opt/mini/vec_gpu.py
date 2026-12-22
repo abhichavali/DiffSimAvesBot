@@ -77,7 +77,7 @@ def main():
         raise SystemExit(f"{a.dir}/vec_sched.npz has no identification flights (X, U): use the file vec.py build wrote (free-mini3's: opt/runs_vec/r7)")
     out = a.out or a.dir / "vec_sched_robust.npz"
     fixed = vec.TUNE_FLIGHTS if a.random else [(dict(kw, mass=[("L_wing", w), ("R_wing", w), ("payload", p)]), weight / len(BIRDS), n) for kw, weight, n in vec.TUNE_FLIGHTS for w, p in BIRDS]
-    start = lambda e: e[0].get("v0", 0.); groups = {v0: group(a.dir, S, v0, a.beats) for v0 in sorted({start(e) for e in fixed})}
+    start = lambda e: e[0].get("v0", 0.); groups = {v0: group(a.dir, S, v0, min(a.beats, a.beats if a.random and not v0 else 5 + max(e[2] for e in fixed if start(e) == v0))) for v0 in sorted({start(e) for e in fixed})}
     es, best, state, began = CMAES(vec.tune_start(S), vec.TUNE_LOW, vec.TUNE_HIGH, .35, a.pop, np.random.default_rng(a.seed)), math.inf, out.with_suffix(".pkl"), time.time()
     if a.random and state.exists():
         es = pickle.loads(state.read_bytes()); print(f"going on from generation {es.gen}", flush=True)

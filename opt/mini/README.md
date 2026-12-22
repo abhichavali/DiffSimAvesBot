@@ -65,7 +65,7 @@ vectored control is eased, one whose input has the four phase offsets. Every oth
 python opt/mini/vec.py ladder D 0,0.5                       # trims -> D/vec_ladder.json
 python opt/mini/vec.py build D                              # finite differences, maneuver commands and LQR per speed -> D/vec_sched.npz
 python opt/mini/vec.py tune D --gens 15                     # its feedback weights on simulated flights, ~1 min a generation
-python opt/mini/vec.py tune D --random 32 --gens 40 --out D/vec_sched_random.npz   # the same on random flights with weight errors, ~10 min a generation
+python opt/mini/vec.py tune D --random 32 --pop 32 --gens 45 --out D/vec_sched_random.npz   # the same on random flights with weight errors
 python opt/mini/vec.py random D --n 40                      # survivors of random routes with pushes: as modelled, wings 10% and payload 6% off; ~3 min
 python opt/mini/vec.py fly D --route "0.3,0,0:5 0,0,0:5"    # forward,left,up m/s : wingbeats held
 ```
@@ -78,6 +78,7 @@ motor tendon through its own disk and for how deep tendons pass through each oth
 
 `tune --random N` adds N random flights to the six fixed ones: four legs from hover, three pushes of up to 3x, wings up to 15% and payload up to 7%
 off. Every generation draws new ones, so the result is the search's mean, written after every generation. `vec.py random` flies others, never seen in tuning.
+A generation of 32 candidates (1,216 flights) takes 3.5 min on 44 cores of an EPYC 9B14, about 20 min on a laptop.
 
 ## Shape search (`vec_search.py`)
 
@@ -119,7 +120,8 @@ large share safely (`free-mini4`: 0.08 there, 0.006 on the ripples and offsets; 
 
 `hover.mjx_vector` flies the same wingbeats on MJX: in x64 it matches the CPU loop to 5e-11 (`tests/test_mjx_vector.py`).
 `vec_gpu.py` is `vec.py tune` on it. Every candidate also flies birds whose wings or payload weigh 5-20% more or less than the
-controller was made for. `D/vec_sched.npz` needs its identification flights (`X`, `U`); `designs/hummer/free-mini3` leaves them out.
+controller was made for. It pays only for thousands of flights at once: a flight is half a million steps in a row, and an RTX 5090 flies 226 wingbeats/s with 512
+flights, 883 with 4,096 and 1,271 with 8,192, against 1,900 for `vec.py tune` on 46 CPU cores. `D/vec_sched.npz` needs its identification flights (`X`, `U`); `designs/hummer/free-mini3` leaves them out.
 
 ```bash
 .venv/bin/python opt/mini/vec_gpu.py D --pop 64 --gens 60 --out D/vec_sched_robust.npz

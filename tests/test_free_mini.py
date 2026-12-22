@@ -102,7 +102,7 @@ def test_tuning_a_learned_gain_scales_it(monkeypatch):
     """vec.tuned with K0 in the schedule: no change at the neutral vector; a state's factor scales its columns, now and a wingbeat ago."""
     monkeypatch.syspath_prepend(str(DESIGN.parents[2] / "opt/mini"))
     import vec
-    S = dict(np.load(MINI4 / "vec_sched.npz")); S.update(K0=S["K"], keep0=S["keep"]); z = np.r_[np.zeros(24), 1.]
+    S = dict(np.load(MINI4 / "vec_sched.npz")); S.update(K0=S["K"], keep0=S["keep"]); z = np.r_[np.zeros(24), 1., 0.]
     assert np.allclose(vec.tuned(S, z)["K"], S["K"]) and np.allclose(vec.tuned(S, z)["keep"], S["keep"])
     z[6] = np.log(2); r = vec.tuned(S, z)["K"] / S["K"]
     assert np.allclose(r[..., [6, 15]], 2) and np.allclose(np.delete(r, [6, 15], -1), 1)
@@ -123,6 +123,17 @@ def test_a_board_without_a_battery_is_refused(tmp_path):
     assert len(lines) < len(text.splitlines()); (tmp_path / "shoulder.tg").write_text("\n".join(lines)); (tmp_path / "control.tg").write_text((MINI4 / "control.tg").read_text())
     with pytest.raises(ValueError, match="board_mass needs"):
         load_morphology(tmp_path / "shoulder.tg")
+
+
+def test_tuning_starts_from_the_design_itself(monkeypatch):
+    """vec.tuned(S, vec.tune_start(S)) is the schedule in the file, `keep` included: it was one number, and the search began from a worse bird."""
+    monkeypatch.syspath_prepend(str(DESIGN.parents[2] / "opt/mini"))
+    import vec
+    S = dict(np.load(MINI4 / "vec_sched.npz")); T = vec.tuned(dict(S, K0=S["K"], keep0=S["keep"]), np.r_[np.zeros(24), 1., 0.])
+    monkeypatch.setattr(vec, "reweight", lambda S, **_: S)                    # the file holds no identification flights
+    for new in (vec.tuned(S, vec.tune_start(S)), T):
+        assert np.allclose(new["keep"], S["keep"])
+    assert all(np.allclose(vec.tuned(S, vec.tune_start(S))[k], S[k]) for k in ("p_max", "v_max", "lead", "kv"))
 
 
 def test_the_tuner_never_sees_a_held_out_flight(monkeypatch):

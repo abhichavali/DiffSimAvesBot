@@ -430,10 +430,10 @@ def pushes(k):
 
 
 # tune: a gene vector is log factors on the LQR tolerances of the state (12) and of the inputs (flap rate, ripples a and b, offsets t1
-# and t4), on the position caps (level, up) and on v_max, then steps on `lead` (3) and `kv`, and `keep` in KEEP.
-KEEP = .03
-TUNE_START = np.r_[np.zeros(9), np.full(3, -1.1), 0, .7, .7, np.zeros(9), .67]
-TUNE_LOW, TUNE_HIGH = np.r_[np.full(19, -2.5), -2, -1.6, -2, -.6, 0, 0], np.r_[np.full(19, 2.5), 3.5, 1.4, 1, 2.4, 2, 2]
+# and t4), on the position caps (level, up) and on v_max, then steps on `lead` (3) and `kv`, and `keep` (2).
+KEEP, KEEP_RATE = .03, .08                        # share of a correction that stays in the trim: ripples and offsets (x z[24]), flap rate (x e^z[25])
+TUNE_START = np.r_[np.zeros(9), np.full(3, -1.1), 0, .7, .7, np.zeros(9), .67, 0]
+TUNE_LOW, TUNE_HIGH = np.r_[np.full(19, -2.5), -2, -1.6, -2, -.6, 0, 0, -3], np.r_[np.full(19, 2.5), 3.5, 1.4, 1, 2.4, 2, 2, 1.2]
 TUNE_FLIGHTS = [                       # (route, weight, wingbeats it takes): speed up and slow down; side, up and down at 3, 5 m/s and in hover;
                                        # a push at 5 m/s; and a bird with 2.8 g more payload and 10% heavier wings
     (dict(route=[((5, 0, 0), 15), ((2, 0, 0), 5)]), 1.5, 165),
@@ -448,14 +448,17 @@ def tuned(S, z):
     """The schedule with the weights z. A learned gain, K0 in the file, has no weights to solve again: z scales its columns and rows, and `keep`."""
     r = WEIGHTS["r"] * np.exp(np.r_[z[12], [z[13]] * 4, [z[14]] * 4, np.tile(z[15:17], 2)])
     how = dict(p_max=FLIGHT["p_max"] * np.exp(z[[17, 17, 18]]), v_max=FLIGHT["v_max"] * math.exp(z[19]),
-               lead=np.clip(FLIGHT["lead"] + .5 * z[20:23], 0, 1.5), kv=max(0., z[23]), keep=KEEP * z[24])
+               lead=np.clip(FLIGHT["lead"] + .5 * z[20:23], 0, 1.5), kv=max(0., z[23]), keep=np.r_[KEEP_RATE * math.exp(z[25]), np.full(12, KEEP * z[24])])
     if "K0" in S:
-        how["keep"] = S["keep0"] * z[24]; return dict(S, K=(WEIGHTS["r"] / r)[:, None] * S["K0"] * np.exp(np.r_[z[:12], z[3:12], np.zeros(13)]), **how, tune=z)
+        how["keep"] = S["keep0"] * z[24] * np.r_[math.exp(z[25]), np.ones(12)]; return dict(S, K=(WEIGHTS["r"] / r)[:, None] * S["K0"] * np.exp(np.r_[z[:12], z[3:12], np.zeros(13)]), **how, tune=z)
     return dict(reweight(S, q=WEIGHTS["q"] * np.exp(z[:12]), r=r), **how, tune=z)
 
 
 def tune_start(S):
-    z = np.array(S.get("tune", TUNE_START)); return np.r_[z, TUNE_START[len(z):]]           # files from before `keep` hold 24
+    z = np.array(S.get("tune", TUNE_START)); z = np.r_[z, TUNE_START[len(z):]]              # older files hold 24 (no `keep`) or 25
+    if len(S.get("tune", z)) == 25 and "K0" not in S:
+        z[25] = math.log(np.ravel(S["keep"])[0] / KEEP_RATE)                                # their flap-rate share was set by hand
+    return z
 
 
 def _tune_flight(a):
@@ -520,7 +523,7 @@ def _random_flight(a):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=("ladder", "build", "tune", "fly", "random")); ap.add_argument("dir", type=Path); ap.add_argument("speeds", nargs="?", default="0")
-    ap.add_argument("--u0", default="0,0"); ap.add_argument("--trials", type=int, default=0); ap.add_argument("--gens", type=int, default=25); ap.add_argument("--n", type=int, default=40, help="random: flights per kind of bird"); ap.add_argument("--random", type=int, default=0, help="tune: also fly this many random flights of birds with weight errors, new ones every generation"); ap.add_argument("--out", type=Path, help="tune: write here, not over D/vec_sched.npz"); ap.add_argument("--route", default="0,0,0:120")
+    ap.add_argument("--u0", default="0,0"); ap.add_argument("--trials", type=int, default=0); ap.add_argument("--gens", type=int, default=25); ap.add_argument("--pop", type=int, default=14); ap.add_argument("--n", type=int, default=40, help="random: flights per kind of bird"); ap.add_argument("--random", type=int, default=0, help="tune: also fly this many random flights of birds with weight errors, new ones every generation"); ap.add_argument("--out", type=Path, help="tune: write here, not over D/vec_sched.npz"); ap.add_argument("--route", default="0,0,0:120")
     ap.add_argument("--accel", type=float, default=1.5); ap.add_argument("--limit", type=float, default=0.15); ap.add_argument("--pushes", type=float, default=0.0)
     ap.add_argument("--log", type=Path); ap.add_argument("--v0", type=float, default=0.0, help="release at this forward speed")
     a = ap.parse_args()
@@ -533,7 +536,7 @@ if __name__ == "__main__":
         np.savez(a.dir / "vec_sched.npz", dt_ms=DT, **build(a.dir, rows, a.trials))
     elif a.cmd == "tune":
         out = a.out or a.dir / "vec_sched.npz"
-        np.savez(out, **tune(a.dir, dict(np.load(a.dir / "vec_sched.npz")), a.gens, n=a.random, save=out))
+        np.savez(out, **tune(a.dir, dict(np.load(a.dir / "vec_sched.npz")), a.gens, a.pop, n=a.random, save=out))
     elif a.cmd == "random":
         S = dict(np.load(a.dir / "vec_sched.npz"))
         with Pool(NP) as pool:
