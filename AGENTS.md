@@ -55,6 +55,7 @@ any other agent should read the matching one before starting that kind of task.
 | `certify-design` | trustworthy CPU numbers for a design or optimizer result, and why the rules are what they are |
 | `run-codesign` | optimizer smoke test and real runs, reading outputs, promoting a result into `designs/` |
 | `free-flight-policy` | the free-standing bird: how the hover policy works, re-deriving it after any change, verifying it |
+| `delta-jobs` | GPU jobs on NCSA Delta: `opt/delta.sh` queues a snapshot of the checkout with Slurm, watches it, fetches results. Use it before renting |
 | `gpu-box` | vast.ai boxes: rent, sync the private repo, CUDA jax, launch / monitor / fetch, destroy |
 | `golden-harness` | check / capture rules, ADAPTER and `PATHS`, what a recapture commit says |
 | `add-or-edit-design` | `.tg` dialect, strict parser, bird tags, overrides, flight-control keys, tool defaults |
@@ -110,6 +111,7 @@ uv run python plot_fixed_frequency_gui.py         # design inspector (Tk)
 uv run python opt/optimize_control.py --help       # gradient co-design; see opt/README.md
 uv run python opt/verify_hover.py                  # free-standing bird: fly its hover policy on CPU, with pushes
 .venv/bin/python opt/hover_gpu.py derive --out D --dt-ms 0.10 0.13 0.16   # the same loop batched on a GPU box
+opt/delta.sh help                                 # queue GPU jobs on NCSA Delta (the delta-jobs skill)
 uv run pytest -q                                   # unit tests + the golden quick tier (~50 s)
 uv run python -m tests.golden check [--quick]      # behavior check (see below)
 ```
@@ -319,6 +321,8 @@ for CPU/numpy, within `JAX_RTOL` for JAX/MJX. The harness docstring is the contr
   `run_mjx_fixed_frequency`, ~10-20 s per golden full-tier item on a laptop CPU, minutes
   for a tri-integrator / rotating-batch optimizer setup); a new shape, integrator, dt or
   `vmap` width recompiles. Iterate with CPU tools and `golden check --quick`.
+- **Delta** (NCSA, Slurm; the `delta-jobs` skill): the first choice for GPU work. The user logs in (password + Duo), never the agent. `opt/delta.sh submit`
+  sends the working tree as it is, so a queued job does not see later edits.
 - **GPU box** (vast.ai; the `gpu-box` skill; the repo is private, never `git clone` it
   there): run `.venv/bin/python ...` (or `uv run --no-sync`), never plain `uv run`: it
   re-syncs and drops the CUDA jax. `pkill -f '[o]ptimize_control'`, not
