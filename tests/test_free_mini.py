@@ -7,6 +7,7 @@ from pathlib import Path
 
 import mujoco
 import numpy as np
+import pytest
 
 import flying
 from hover import reduced
@@ -66,3 +67,59 @@ def test_free_mini2_has_the_sized_motor_and_the_planned_span():
     assert np.abs(np.linalg.eigvals(ctl["Az"] - ctl["Bz"] @ ctl["K"])).max() < 1
     for f in ("sched_fwd.npz", "sched_axes.npz"):
         assert (MINI2 / f).exists()
+
+
+MINI3 = DESIGN.parent / "free-mini3"
+
+
+def test_free_mini3_speeds_up_climbs_and_takes_a_push(monkeypatch):
+    """free-mini3 (corrected physics, force-vectored): from hover to 1 m/s with a climb and a push, close to its command."""
+    monkeypatch.syspath_prepend(str(DESIGN.parents[2] / "opt/mini")); monkeypatch.setenv("HOVER_FAST", "1")
+    import vec
+    monkeypatch.setattr(vec.L, "FAST", True)                          # the flight log comes from the C loop
+    fp = load_flight_policy(MINI3 / "control.tg")
+    ok, g = vec.fly(MINI3, fp.vector, [((1, 0, 0), 12), ((1, 0, .25), 35)], pushes=vec.pushes(1))
+    assert ok and g["err"].max() < 0.4 and g["tilt"].max() < 15 and g["peak"].max() < 80
+    assert abs(g["vel"][-5:, 0].mean() - 1) < 0.15 and g["vel"][-5:, 2].mean() > 0.15
+    assert g["clear"].min() > 0                                     # [mm] the wings touch neither each other's half nor the payload
+
+
+MINI4 = DESIGN.parent / "free-mini4"
+
+
+def test_free_mini4_recovers_a_triple_push_at_5_mps(monkeypatch):
+    """free-mini4 at 5 m/s takes three times the verify pushes, which the earlier shapes with string tendons lose."""
+    monkeypatch.syspath_prepend(str(DESIGN.parents[2] / "opt/mini")); monkeypatch.setenv("HOVER_FAST", "1")
+    import vec
+    monkeypatch.setattr(vec.L, "FAST", True)
+    fp = load_flight_policy(MINI4 / "control.tg")
+    ok, g = vec.fly(MINI4, fp.vector, [((5, 0, 0), 60)], v0=5., pushes=vec.pushes(3))
+    assert ok and g["err"].max() < 0.5 and g["tilt"].max() < 25 and g["peak"].max() < 100
+    assert abs(g["vel"][-5:, 0].mean() - 5) < 0.3 and g["clear"].min() > 0
+
+
+def test_tuning_a_learned_gain_scales_it(monkeypatch):
+    """vec.tuned with K0 in the schedule: no change at the neutral vector; a state's factor scales its columns, now and a wingbeat ago."""
+    monkeypatch.syspath_prepend(str(DESIGN.parents[2] / "opt/mini"))
+    import vec
+    S = dict(np.load(MINI4 / "vec_sched.npz")); S.update(K0=S["K"], keep0=S["keep"]); z = np.r_[np.zeros(24), 1.]
+    assert np.allclose(vec.tuned(S, z)["K"], S["K"]) and np.allclose(vec.tuned(S, z)["keep"], S["keep"])
+    z[6] = np.log(2); r = vec.tuned(S, z)["K"] / S["K"]
+    assert np.allclose(r[..., [6, 15]], 2) and np.allclose(np.delete(r, [6, 15], -1), 1)
+
+
+def test_a_heavier_bird_knows_where_it_is(monkeypatch):
+    """vec.fly's mass errors: the controller's center of mass stays the bird's own. With MuJoCo's stale mass sums the path error grew with the distance."""
+    monkeypatch.syspath_prepend(str(DESIGN.parents[2] / "opt/mini")); monkeypatch.setenv("HOVER_FAST", "1")
+    import vec
+    monkeypatch.setattr(vec.L, "FAST", True)
+    ok, g = vec.fly(MINI4, load_flight_policy(MINI4 / "control.tg").vector, [((3, 0, 0), 60)], v0=3., mass=[("payload", 1.03)])
+    assert ok and g["err"].max() < 0.5 and g["tilt"].max() < 10
+
+
+def test_a_board_without_a_battery_is_refused(tmp_path):
+    """The board is a geom of the payload body: with no payload_mass it would vanish from the bird without a word."""
+    text = (MINI4 / "shoulder.tg").read_text(); lines = [x for x in text.splitlines() if not x.strip().startswith("payload_mass")]
+    assert len(lines) < len(text.splitlines()); (tmp_path / "shoulder.tg").write_text("\n".join(lines)); (tmp_path / "control.tg").write_text((MINI4 / "control.tg").read_text())
+    with pytest.raises(ValueError, match="board_mass needs"):
+        load_morphology(tmp_path / "shoulder.tg")
