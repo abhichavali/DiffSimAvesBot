@@ -1,0 +1,131 @@
+name = bi-shoulder
+# FREE-MINI3: the 0.2 m bird on corrected physics, flown by force vectoring (2026-12-21; finding
+# 2026-12-21-free-mini3-force-vectored-flight). From free-mini2-codesign by a CPU evolution strategy over 49 shape genes
+# (opt/mini/vec_search.py) trimmed at 0, 2.5 and 5 m/s, with the battery and the flight board (placement.payload_*,
+# board_*) placed to balance the pitching moment at all three. 28.5 g with 16.9 g of battery and electronics; hovers at
+# 27.7 Hz, 9.8 W, 46 mNm peak; control.tg's schedule flies it from hover to 5 m/s and back.
+# Limits: 9% spare lift in hover, struts clear each other by 0.2 mm, tendons cross (python opt/mini/realism.py).
+bird = hummer
+
+world:
+    gravity    = [0, 0, -9.81]
+    # Stable timestep scales as scale^1.5 (spring-mass freq ~1/scale^1.5 as rod
+    # mass drops with scale^3). 0.50 ms holds at scale 1.0; at scale 0.4 that needs
+    # 0.50 * 0.4^1.5 ~ 0.13 ms or the full-size wing's aero diverges the rig.
+    timestep   = 0.02 ms
+    integrator = Euler
+    scale      = 0.16
+    meshdir    = assets/free-mini3
+
+archetype strut C:
+    shape    = arc
+    radius   = 47.07883484 mm
+    stations = [5.8, 68.7, 111.3, 174.2] deg
+    width    = 6.0 mm
+    arc_rod  = { radius: 4.0 mm, mass: 10 g }
+    rung_rod = { radius: 2.0 mm, mass: 5 g }
+    symmetry sigma = reflect(stations: 1<->4, 2<->3 ; faces: A<->B)
+
+strut F = C { role: fixed,  plane: YZ }
+strut M = C { role: mobile, plane: XZ }
+
+arrange M relative_to F:
+    gap            = 39.27773798 mm
+    angle          = -0.1508396911 deg
+    mobile_dx      = 7.34651882 mm
+    inplane_offset = 5.795786697 mm
+
+placement:
+    payload_mass   = 12.7 g
+    board_mass     = 4.2 g
+    board_x        = 13.13055069 mm
+    board_drop     = -35.32895684 mm
+    board_lx       = 26 mm
+    board_ly       = 26 mm
+    board_lz       = 5 mm
+    payload_x      = 37.28738867 mm
+    payload_drop   = 30 mm
+    payload_lx     = 70 mm
+    payload_ly     = 16 mm
+    payload_lz     = 14 mm
+    mount_height   = 229.4817955 mm
+    lateral_offset = -10.17113024 mm
+
+tendons:
+    # Elastomer cords, not fiber: they stretch by up to 62% of their rest length in the wingbeat.
+    defaults { stiffness: 200 N/m, damping: 0.5, pretension: 0.827, width: 0.3 mm }
+    length = derived
+    pull_only = true
+    limited = false
+    generators under sigma:
+        M[1A] -- F[4B]
+        M[1A] -- F[3B]
+        M[1B] -- F[2B]
+        M[1B] -- F[1B]
+        M[2A] -- F[4B]
+        M[2B] -- F[1B]
+    # Left and right are equal; every tendon is overridden, so the defaults line is unused.
+    overrides:
+        L_t1_to_t1_2 { stiffness: 2957.136316 N/m, pretension: 0.6396565197 }
+        L_t4_2_to_t1 { stiffness: 1598.885788 N/m, pretension: 0.6562817897 }
+        L_t1_to_t2_2 { stiffness: 1373.308689 N/m, pretension: 0.5851841895 }
+        L_t4_2_to_t2 { stiffness: 1995.857345 N/m, pretension: 0.8365039445 }
+        L_t1_2_to_t3_2 { stiffness: 1083.839248 N/m, pretension: 0.6776761142 }
+        L_t4_to_t3 { stiffness: 1682.954024 N/m, pretension: 1.04392288 }
+        L_t1_2_to_t4_2 { stiffness: 1805.753502 N/m, pretension: 0.623830303 }
+        L_t4_to_t4 { stiffness: 576.8762878 N/m, pretension: 0.7656174369 }
+        L_t2_to_t1_2 { stiffness: 704.750572 N/m, pretension: 0.6938316663 }
+        L_t3_2_to_t1 { stiffness: 2938.972356 N/m, pretension: 0.6568015659 }
+        L_t2_2_to_t4_2 { stiffness: 966.2896477 N/m, pretension: 1.010277381 }
+        L_t3_to_t4 { stiffness: 1898.366889 N/m, pretension: 1.085907254 }
+        R_t1_to_t1_2 { stiffness: 2957.136316 N/m, pretension: 0.6396565197 }
+        R_t4_2_to_t1 { stiffness: 1598.885788 N/m, pretension: 0.6562817897 }
+        R_t1_to_t2_2 { stiffness: 1373.308689 N/m, pretension: 0.5851841895 }
+        R_t4_2_to_t2 { stiffness: 1995.857345 N/m, pretension: 0.8365039445 }
+        R_t1_2_to_t3_2 { stiffness: 1083.839248 N/m, pretension: 0.6776761142 }
+        R_t4_to_t3 { stiffness: 1682.954024 N/m, pretension: 1.04392288 }
+        R_t1_2_to_t4_2 { stiffness: 1805.753502 N/m, pretension: 0.623830303 }
+        R_t4_to_t4 { stiffness: 576.8762878 N/m, pretension: 0.7656174369 }
+        R_t2_to_t1_2 { stiffness: 704.750572 N/m, pretension: 0.6938316663 }
+        R_t3_2_to_t1 { stiffness: 2938.972356 N/m, pretension: 0.6568015659 }
+        R_t2_2_to_t4_2 { stiffness: 966.2896477 N/m, pretension: 1.010277381 }
+        R_t3_to_t4 { stiffness: 1898.366889 N/m, pretension: 1.085907254 }
+
+
+motors:
+    # The crank is a 4 mm disk; damping, armature and inertia are a small geared motor's.
+    disk { radius: 4 mm, crank_throw: 7.338861358 mm, tilt: 0.3167765483 rad, pitch: 12.62104747 deg, kv: 0.16, damping: 0.00003, armature: 0.0000025, inertia: 0.0000001, ctrl: [-400, 400],
+           solref: [0.02857142857142857, 1.0],
+           outboard: 30.625 mm,
+           foot_outset: 0.1 mm,
+           disk_dx: -0.2399729772 mm, disk_dy: 0.6614676826 mm }
+    drive M[1] and M[4]
+    attach_along_edge = -0.04239356452 rad
+    attach_radius = 0.9981881365
+    crank_phase_lag = 14.34684562 deg
+    crank_throw_t4 = 7.845729437 mm
+    tendon_rest_length = 19.40053429 mm
+    tendon_stiffness  = 7491.865813 N/m
+    tendon_damping    = 1.523451029
+    control = control.tg
+    motor_direction = 1
+
+wing on M.midpoint:
+    rod_length = 18.0 mm
+    mount_arm  = 74.47159795 mm       # moves the wing mesh along its chord: where the pitch hinge sits
+    attach_drop = 40.05319651 mm
+    mesh       = wing.stl
+    mass       = 0.3695718606 g       # the wing and the air it carries with it (about half each)
+    pitch:
+        free_angle = 7.590375658 deg
+        stiffness  = 0.01877646069
+        damping    = 1.174408025e-05
+        initial    = 0.0 rad
+        rest       = 20.23676519 deg
+        range      = [-1.4, 1.4] rad
+        armature   = 5.886754068e-08        # the air the wing carries in pitch
+    aero:
+        blades      = 4
+        rotation    = chord34
+        induced     = 0.5
+        body_cda    = 0.0004

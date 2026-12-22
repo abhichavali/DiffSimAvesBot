@@ -1,0 +1,12 @@
+# Force-vectored flight from hover to 5 m/s (hover.vector; made by opt/mini/vec.py ladder, build, tune). The schedule holds
+# the flap rate, the per-crank ripple and the phase offsets: this file gives only its reference crank speed and attitude.
+bird = hummer
+harmonics = 1
+fundamental_frequency = 18.6093841347 Hz
+a0 = 116.9262089709
+a_1 = 0
+b_1 = 0
+hover_attitude = 0.990398413666 0.0 -0.138242476134 0.0
+phase_lock = 20
+cradle_hz = 5
+vector_schedule = vec_sched.npz

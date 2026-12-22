@@ -245,7 +245,11 @@ uv run python -m tests.golden check [--quick]      # behavior check (see below)
 - `designs/hummer/free-mini2/` is `free-mini` at 0.21 m tip to tip with the crank motor sized for the bird (`disk { damping, armature, kv }` x0.16;
   finding `2026-12-02-free-mini2-sized-motor`): 23.1 g, 19.41 Hz, 87 mNm, 13.2 W; it recovers pushes inside 108 mNm and flies 2 m/s forward, reverse and up
   and 1 m/s down (`sched_fwd.npz`, `sched_axes.npz`, `opt/mini/msched.py fly`). With the light rotor, identify with `KICK_SCALE=0.1 U_STD=0.002` and 6-beat
-  flights (`opt/mini/sysid.py`), and build a schedule from one trim pattern only.
+  flights (`opt/mini/sysid.py`), and build a schedule from one trim pattern only. **These flights do not hold on corrected physics** (Known bugs;
+  finding `2026-12-21-mini-physics-audit`).
+- `designs/hummer/free-mini3/` is the target-size bird on corrected physics (finding `2026-12-21-free-mini3-force-vectored-flight`): 28.5 g, 0.23 m,
+  27.7 Hz, 9.8 W, 46 mNm. Its `vector_schedule` flies hover to 5 m/s and back, sideways, up and down, and recovers 3x pushes
+  (`opt/mini/vec.py fly`). It has only 9% spare lift, and a wing 10% off its modelled mass loses the 5 m/s flight.
 - **Any change to the free bird or its physics invalidates its policy**: re-derive it
   (trim -> LQR -> distill -> verify, ~3 min on a laptop, or `opt/hover_gpu.py derive --trim` on a GPU) with the
   `free-flight-policy` skill. The command policy too (`opt/hover_cmd.py learn` + `export`).
