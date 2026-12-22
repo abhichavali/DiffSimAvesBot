@@ -179,8 +179,10 @@ passive pitch settles into a ~190 mN or a ~210 mN mode depending on dt and integ
   cycles while the CPU gate's is: at a0_log = 0.05, mean power reads 1.5% apart. (`C_lc`
   alone is resampled onto the crank's own cycles.)
 - Tendons are two-way springs (one `springlength`): a tendon shorter than its rest length pushes, and the
-  optimizer can use that. `pull_only = true` under a design's `tendons:` block emits cables instead; nothing
-  committed uses it yet (AGENTS.md "Known bugs", finding `2026-11-28-tendons-are-two-way-springs`).
+  optimizer can use that. `pull_only = true` under a design's `tendons:` block emits cables instead; only
+  the mini designs use it (AGENTS.md "Known bugs", finding `2026-11-28-tendons-are-two-way-springs`).
+- Mini designs: wing against wing contact is not modelled, and neither `mini/es4.py` nor `codesign_flight.py` checks it;
+  their physics overstates lift (finding `2026-12-21-mini-physics-audit`). Check a design with `mini/realism.py`.
 - `--wavelet` writes a `control.tg` (`basis = wavelet`, `w_j = ...`) that no runtime tool
   loads (`load_control` rejects it), and `design_io` KeyErrors on its `theta_best.json`.
 - The validity-penalized Adam stage (`--w-valid`, `--alpha-stall-deg`, `--k-max`, ...)

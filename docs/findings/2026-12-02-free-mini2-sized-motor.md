@@ -1,7 +1,8 @@
 ---
 title: With a crank motor sized for the bird, the target-scale design hovers at 13 W inside 200 mNm and flies 2 m/s on every axis but down
 date: 2026-12-02
-status: current
+status: superseded
+superseded_by: 2026-12-21-mini-physics-audit (the lift, power and 2 m/s claims; the notes on method stand)
 tags: [free-flight, design, cpu, gpu, control, cruise, codesign]
 ---
 
@@ -88,10 +89,19 @@ on the GPU model; that base loses every maneuver on CPU, so the run was stopped.
 ## Evidence
 `opt/runs_mini/phase3/` (gitignored): `a2.tgz` (pipeline dirs `a2` = free-mini2, `sB` = its identification, `a60.00` =
 the 16 Hz candidate, and all logs), `cf4.tgz`, `cf5.tgz` (the earlier co-design runs), `box4_final.tgz` (everything on the box at the end, run cf6 included;
-its archive is `paper/rss2026/figs/data/codesign_mini.jsonl`). Local re-runs of the committed files:
+its archive was `paper/rss2026/figs/data/codesign_mini.jsonl`, last in commit 30bde6c). Local re-runs of the committed files:
 `opt/mini/flychk.py designs/hummer/free-mini2 hover_arx.npz 120 0.4 1` and
 `opt/mini/msched.py fly D/shoulder.tg D/control_pat.tg D/sched_fwd.npz --limit 0.4 --v 2 --accel 0.25`.
 
 ## Caveats
 The 0.16 factor is a scaling rule, not a measured motor. `free-mini2` was not searched: it is `free-mini`'s net with
 a smaller wing, so its 150 deg stroke and 19.4 Hz are inherited. Flights use the true state.
+
+## Status notes
+Superseded 2026-12-21 by `2026-12-21-mini-physics-audit`. The wings pass through each other, the tendon limits feed
+energy in, and most of the lift comes from rotational terms that do not stall. With those corrected the same control
+lifts 54-59% of the bird's weight, so the hover and the 2 m/s flights do not hold. The 0.16 motor factor is also
+4-7x too high in damping.
+What survives, as results on the default physics: the integrator and step-size checks, the small excitation for
+identification, one trim pattern per schedule, and that a cradle-only search overfits. The "rotor's momentum"
+explanation is wrong: `armature` adds no momentum to the body, only the disk's own small inertia does.

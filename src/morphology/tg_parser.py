@@ -78,6 +78,13 @@ def _strip_comment(line: str) -> str:
     return line.split("#", 1)[0].rstrip()
 
 
+def _rotation(aero: Dict[str, Any]) -> str:
+    value = str(aero.get("rotation", "hinge"))
+    if value not in ("hinge", "chord34"):
+        raise ValueError(f"wing aero rotation must be hinge or chord34, got {value!r}")
+    return value
+
+
 def _parse_scalar(raw: str) -> Any:
     text = raw.strip()
     if not text:
@@ -98,6 +105,13 @@ def _parse_scalar(raw: str) -> Any:
     if text.startswith("{") and text.endswith("}"):
         return _parse_brace_dict(text)
     return _parse_quantity(text)
+
+
+def _parse_flag(raw: str) -> bool:
+    value = _parse_scalar(raw)
+    if not isinstance(value, bool):
+        raise ValueError(f"expected true / false / on / off, got {raw.strip()!r}")
+    return value
 
 
 def _parse_quantity(text: str) -> float | str:
@@ -213,10 +227,13 @@ class _TgParser:
         self.edge_overrides: Dict[str, TendonMaterial] = {}
         self.individual_overrides: Dict[str, TendonMaterial] = {}
         self.tendon_pull_only = False
+        self.tendon_limited = True
+        self.tendon_slack_damping = True
         self.disk: Dict[str, Any] = {}
         self.motor_feet = (1, 4)
         self.motors: Dict[str, Any] = {}
-        self.per_foot: Dict[str, Dict[int, float]] = {"crank_throw_t": {}, "foot_outset_t": {},
+        self.per_foot: Dict[str, Dict[int, float]] = {"crank_throw_t": {}, "foot_outset_t": {}, "attach_radius_t": {},
+                                                       "attach_along_edge_t": {}, "disk_dx_t": {}, "disk_dy_t": {},
                                                       "tendon_rest_length_t": {}}
         self.wing: Dict[str, Any] = {}
         self.wing_sections: Dict[str, Dict[str, Any]] = {s: {} for s in _WING_SECTIONS}
@@ -282,7 +299,13 @@ class _TgParser:
             if line.startswith("length"):
                 continue
             if line.startswith("pull_only"):
-                self.tendon_pull_only = bool(_parse_scalar(_assignment(line)[1]))
+                self.tendon_pull_only = _parse_flag(_assignment(line)[1])
+                continue
+            if line.startswith("limited"):
+                self.tendon_limited = _parse_flag(_assignment(line)[1])
+                continue
+            if line.startswith("slack_damping"):
+                self.tendon_slack_damping = _parse_flag(_assignment(line)[1])
                 continue
             if line.startswith("generators under sigma:"):
                 in_overrides = False
@@ -336,7 +359,10 @@ class _TgParser:
             key, eq, value = (part.strip() for part in line.partition("="))
             foot = re.fullmatch(r"(\w+_t)(\d+)", key)
             if eq and foot and foot.group(1) in self.per_foot:  # e.g. crank_throw_t4 = 23 mm
-                self.per_foot[foot.group(1)][int(foot.group(2))] = float(_parse_quantity(value))
+                number = float(_parse_quantity(value))
+                if foot.group(1) == "attach_along_edge_t" and _DEG_RE.search(line):
+                    number = math.radians(number)
+                self.per_foot[foot.group(1)][int(foot.group(2))] = number
                 continue
             if not eq or key not in _MOTOR_KEYS:
                 raise ValueError(f"Unrecognized motor line: {line}")
@@ -362,7 +388,7 @@ class _TgParser:
                 section in ("bones", "cables", "feathers")
                 or (section == "wrist" and key != "stations")  # stations stay in degrees
                 or (section == "pitch" and key in ("free_angle", "upstroke_pitch", "downstroke_pitch",
-                                                   "initial", "range"))
+                                                   "initial", "rest", "range"))
             ):
                 parsed = _radians(parsed)
             (self.wing if section is None else self.wing_sections[section])[key] = parsed
@@ -387,14 +413,17 @@ class _TgParser:
                         ignored=("shape", "symmetry sigma"))
         _reject_unknown("arrange", self.arrange, "gap angle mobile_dx inplane_offset")
         _reject_unknown("placement", self.placement, "mount_height lateral_offset payload_mass payload_x payload_drop "
-                                                     "payload_lx payload_ly payload_lz")
+                                                     "payload_lx payload_ly payload_lz "
+                                                     "board_mass board_x board_drop board_lx board_ly board_lz")
+        if self.placement.get("board_mass") and not self.placement.get("payload_mass"):
+            raise ValueError("placement: board_mass needs a payload_mass (the board is part of the payload body)")
         _reject_unknown("tendon defaults", self.tendon_defaults, "color stiffness damping pretension width")
-        _reject_unknown("disk", disk, "tilt pitch ctrl solref crank_throw crank_phase radius kv foot_outset damping armature "
-                                      "disk_dx disk_dy", ignored=("outboard",))
-        _reject_unknown("wing", self.wing, "rod_length mount_arm attach_drop mesh")
+        _reject_unknown("disk", disk, "tilt pitch ctrl solref crank_throw crank_phase radius kv foot_outset damping armature inertia "
+                                      "disk_dx disk_dy drop", ignored=("outboard",))
+        _reject_unknown("wing", self.wing, "rod_length mount_arm attach_drop mesh mass")
         _reject_unknown("wing pitch", wing_pitch, "free_angle stiffness upstroke_stiffness downstroke_stiffness "
-                                                  "damping initial range armature upstroke_pitch downstroke_pitch")
-        _reject_unknown("wing aero", aero, "blades", ignored=("force_scale", "body_torque", "cop"))
+                                                  "damping initial rest range armature upstroke_pitch downstroke_pitch")
+        _reject_unknown("wing aero", aero, "blades rotation induced body_cda", ignored=("force_scale", "body_torque", "cop"))
         # Older files give one `free_angle` (the whole dead band) and one `stiffness`.
         free_angle = float(wing_pitch.get("free_angle", math.radians(30))) / 2.0
         pitch_stiffness = float(wing_pitch.get("stiffness", 0.5))
@@ -424,7 +453,8 @@ class _TgParser:
             placement=Placement(
                 mount_height=float(self.placement["mount_height"]),
                 lateral_offset=float(self.placement["lateral_offset"]),
-                **_floats(self.placement, Placement, "payload_mass payload_x payload_drop payload_lx payload_ly payload_lz"),
+                **_floats(self.placement, Placement, "payload_mass payload_x payload_drop payload_lx payload_ly payload_lz "
+                         "board_mass board_x board_drop board_lx board_ly board_lz"),
             ),
             tendons=TendonNet(
                 defaults=TendonDefaults(
@@ -435,6 +465,8 @@ class _TgParser:
                 edge_overrides=dict(self.edge_overrides),
                 individual_overrides=dict(self.individual_overrides),
                 pull_only=self.tendon_pull_only,
+                limited=self.tendon_limited,
+                slack_damping=self.tendon_slack_damping,
             ),
             motors=Motors(
                 disk=DiskSpec(
@@ -444,13 +476,17 @@ class _TgParser:
                     solreflimit=tuple(float(x) for x in disk.get("solref", DiskSpec.solreflimit)),
                     crank_throw=float(disk["crank_throw"]) if "crank_throw" in disk else None,
                     crank_phase_rad=float(disk.get("crank_phase", DiskSpec.crank_phase_rad)),
-                    **_floats(disk, DiskSpec, "radius kv damping armature foot_outset disk_dx disk_dy"),
+                    **_floats(disk, DiskSpec, "radius kv damping armature foot_outset disk_dx disk_dy drop"),
+                    inertia=float(disk["inertia"]) if "inertia" in disk else None,
                 ),
                 feet=tuple(
                     MotorFoot(
                         station=station,
-                        attach_along_edge_rad=m.get("attach_along_edge", MotorFoot.attach_along_edge_rad),
-                        attach_radius=m.get("attach_radius", 1.0),
+                        attach_along_edge_rad=self.per_foot["attach_along_edge_t"].get(
+                            station, m.get("attach_along_edge", MotorFoot.attach_along_edge_rad)),
+                        attach_radius=self.per_foot["attach_radius_t"].get(station, m.get("attach_radius", 1.0)),
+                        disk_dx=self.per_foot["disk_dx_t"].get(station, 0.0),
+                        disk_dy=self.per_foot["disk_dy_t"].get(station, 0.0),
                         crank_throw=self.per_foot["crank_throw_t"].get(station),
                         foot_outset=self.per_foot["foot_outset_t"].get(station),
                         tendon_rest_length=self.per_foot["tendon_rest_length_t"].get(station),
@@ -469,17 +505,20 @@ class _TgParser:
                 mount_arm=float(self.wing.get("mount_arm", Wing.mount_arm)),
                 attach_drop=float(self.wing.get("attach_drop", Wing.attach_drop)),
                 mesh_file=str(self.wing.get("mesh", Wing.mesh_file)),
+                mass=float(self.wing.get("mass", Wing.mass)),
                 pitch=WingPitch(
                     upstroke_stiffness=float(wing_pitch.get("upstroke_stiffness", pitch_stiffness)),
                     downstroke_stiffness=float(wing_pitch.get("downstroke_stiffness", pitch_stiffness)),
                     damping=float(wing_pitch.get("damping", WingPitch.damping)),
                     initial_rad=float(wing_pitch.get("initial", WingPitch.initial_rad)),
+                    rest_rad=float(wing_pitch.get("rest", WingPitch.rest_rad)),
                     range_rad=tuple(float(x) for x in wing_pitch.get("range", WingPitch.range_rad)),
                     armature=float(wing_pitch.get("armature", WingPitch.armature)),
                     upstroke_pitch_rad=float(wing_pitch.get("upstroke_pitch", free_angle)),
                     downstroke_pitch_rad=float(wing_pitch.get("downstroke_pitch", free_angle)),
                 ),
-                aero=WingAero(blades=int(aero.get("blades", WingAero.blades))),
+                aero=WingAero(blades=int(aero.get("blades", WingAero.blades)), rotation=_rotation(aero),
+                              **_floats(aero, WingAero, "induced body_cda")),
                 bones=self._bones(),
             ),
         )

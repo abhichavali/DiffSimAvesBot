@@ -87,6 +87,7 @@ class Static:
     crank_qadr: tuple
     crank_gear: tuple
     free: tuple               # ((qposadr, dofadr, body), ...) of every free joint
+    strings: bool = False     # the design's slack_damping = false
     aero: Any = None          # aero_runtime.AeroConfig (holds strings: a trace-time constant, not an argument)
 
 
@@ -124,7 +125,7 @@ class Flight:
                              speed=float(bird.a0 * math.exp(g)), k_phi=float(k_phi),
                              phi0=float(math.fmod(rel.drive.phi, TWO_PI)), qadr=bird.qadr, vadr=bird.vadr, af=bird.af,
                              crank_ids=crank_ids, crank_qadr=crank_qadr,
-                             crank_gear=tuple(float(m.actuator_gear[i, 0]) for i in crank_ids), free=free,
+                             crank_gear=tuple(float(m.actuator_gear[i, 0]) for i in crank_ids), free=free, strings=sim.strings,
                              aero=_cast(aero_runtime.build_aero_config(m, bird.morph, substep=substep)))
         dt = fdtype()
         pl = sim.pitch
@@ -312,7 +313,7 @@ def beat(S: Static, ar: Arrays, c: Carry, theta, on_step=None, sens=None):
             qf, ns = jax.lax.cond(c.i % S.substep == 0, recompute, lambda _: (c.qfrc, c.st), None)
             return qf, (qf, ns)
 
-        dx, (qf, st) = rollout.physics_step(ar.mx, dx, ctrl, ar.pitch, aero)
+        dx, (qf, st) = rollout.physics_step(ar.mx, dx, ctrl, ar.pitch, aero, S.strings)
         nc = Carry(dx, st, qf, (c.i + 1) % S.substep, c.e + w * S.dt - gear * (dx.qpos[cq] - q_c))
         if on_step is not None:
             sens = on_step(sens, dx)

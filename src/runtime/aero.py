@@ -72,6 +72,9 @@ class AeroParams(NamedTuple):
 
 
 AERO_PARAMS = AeroParams()
+# Crd with ``chord34``: the polar at the 3/4-chord point already has the drag of a pitching plate, all but its last 10%. 1 keeps
+# the wing from ever taking energy out of still air (with 0 it does at 6% of random states); 5 on top would count it twice.
+CRD_CHORD34 = 1.0
 RHO_AIR = 1.1839
 
 # Left and right wings differ ONLY by a fixed set of mirror sign flips (the MJX
@@ -88,13 +91,15 @@ _SIDE_SIGNS = {
 
 def aerodynamics(side, omega_w, omega_b, vel_h, omega_w_d,
                  i, dt, Rw, NumBlade, rho, chord,
-                 vel_h_prev=None, return_cop=False, *, x_rot, root):
+                 vel_h_prev=None, return_cop=False, *, x_rot, root, chord34=False):
     """Blade-strip force + pitching moment in the root-site frame, for one wing.
 
     ``side`` is "L" or "R"; the two wings differ only by the mirror sign set above.
     The strip is centred ``root + i * Rw`` out along the hinge (the root site's -y)
     and the hinge sits ``x_rot`` chords behind its leading edge: the wing mesh's
     ``WingGeometry.root_offset`` / ``.x_rot`` (morphology.wing_geometry).
+    ``chord34``: the polar reads the flow at the 3/4-chord point instead of the hinge, and the separate rotational
+    forces are off (model.WingAero.rotation).
     """
     try:
         sFik, sLift, sRot, sAddo, sAdd2, sCof = _SIDE_SIGNS[side]
@@ -102,6 +107,7 @@ def aerodynamics(side, omega_w, omega_b, vel_h, omega_w_d,
         raise ValueError(f"side must be 'L' or 'R', got {side!r}")
 
     a, b, c, d, e, f, g, h, Crd, Cadd2, c4, ct1, ct2 = AERO_PARAMS
+    Crd = CRD_CHORD34 if chord34 else Crd
     r_cof_rot = 0 * chord
     r_cof_add = 0 * chord
 
@@ -135,6 +141,10 @@ def aerodynamics(side, omega_w, omega_b, vel_h, omega_w_d,
 
     acc_xw = (vle[0] - vleLI[0]) / dt
     omega_yw_dot = omega_w_d[1]
+    if chord34:     # x-velocity of the point 3/4 of the chord behind whichever edge leads at the hinge
+        lead = vle[2] == 0 or (vle[2] > 0) == (sLift > 0)
+        vle[0] += (omega_w[1] + omega_b[1]) * sCof * (x_rot - (0.75 if lead else 0.25)) * chord
+        Fik_lt, c4 = 0.0, 0.0
 
     # Velocity direction & folded angle of attack in [0, pi/2] (arctan2 of
     # absolute components is robust to vz == 0; lift/drag *direction* is set
@@ -249,6 +259,20 @@ def set_unsteady_aero(enabled: bool) -> None:
     OMEGA_DOT_CAP, LIN_ACC_CAP = (5.0e4, 1.0e3) if enabled else (0.0, 0.0)
 
 
+STROKE_AREA = 2.6  # rad: both wings' swept area over (wing length)^2, two 75-deg half-sectors each side
+
+
+def hover_downwash(model, geometry) -> float:
+    """Momentum theory's hover induced velocity sqrt(W / (2 rho A)) for the whole model's weight."""
+    weight = float(model.body_mass.sum()) * 9.81          # not opt.gravity: hover.launch.release builds the sim with it off
+    return float(np.sqrt(weight / (2 * RHO_AIR * STROKE_AREA * (geometry.root_offset + geometry.length) ** 2)))
+
+
+def downwash(v_hover, speed2):
+    """Glauert's induced velocity at airspeed^2 ``speed2``: v = v_h^2 / sqrt(V^2 + v^2)."""
+    return ((speed2 ** 2 / 4 + v_hover ** 4) ** 0.5 - speed2 / 2) ** 0.5
+
+
 @dataclass
 class WingAeroState:
     side: str
@@ -275,6 +299,12 @@ class AeroBladeRuntime:
         self.num_blades = int(morph.wing.aero.blades)
         self.substep = max(1, int(DEFAULT_AERO_SUBSTEP if substep is None else substep))
         self.geometry = load_wing_geometry(morph)
+        self.chord34 = morph.wing.aero.rotation == "chord34"
+        # Free airframe only: body drag and the uniform downwash (0: the bench rig, whose wings are not its lift's only air)
+        self.airframe = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "airframe")
+        self.cda = morph.wing.aero.body_cda if self.airframe >= 0 else 0.0
+        self.induced = morph.wing.aero.induced if self.airframe >= 0 else 0.0
+        self.v_hover = hover_downwash(model, self.geometry) if self.induced else 0.0
         self.dt = float(model.opt.timestep)
         self.wings = [
             self._resolve_wing(model, "L"),
@@ -293,6 +323,15 @@ class AeroBladeRuntime:
             mujoco.mj_kinematics(model, data)
             mujoco.mj_comPos(model, data)
             self._qfrc[:] = 0.0
+            self.w_air = 0.0
+            if self.cda or self.v_hover:
+                com = data.subtree_com[self.airframe]              # not xipos: the airframe body itself is massless, its COM is its origin
+                mujoco.mj_jac(model, data, self._jacp, None, com, self.airframe)
+                v = self._jacp @ data.qvel
+                speed2 = float(v @ v)
+                self.w_air = self.induced * downwash(self.v_hover, speed2)
+                mujoco.mj_applyFT(model, data, -0.5 * RHO_AIR * self.cda * np.sqrt(speed2) * v, np.zeros(3),
+                                  com, self.airframe, self._qfrc)
             for wing in self.wings:
                 self._compute_wing(model, data, wing)
         data.qfrc_applied += self._qfrc
@@ -344,6 +383,7 @@ class AeroBladeRuntime:
         mujoco.mj_jacSite(model, data, jacp, jacr, wing.root_site_id)
         omega_global = jacr @ data.qvel
         velocity_global = jacp @ data.qvel
+        velocity_global[2] += self.w_air  # relative to air that sinks at w_air
 
         root_rotation = np.asarray(data.site_xmat[wing.root_site_id]).reshape(3, 3)
         omega_local = root_rotation.T @ omega_global
@@ -394,6 +434,7 @@ class AeroBladeRuntime:
                 vel_h_prev=velocity_local_prev,
                 x_rot=float(self.geometry.x_rot[blade_index]),
                 root=self.geometry.root_offset,
+                chord34=self.chord34,
             )
 
             # force_local / torque_local are in the root-site frame; rotate both

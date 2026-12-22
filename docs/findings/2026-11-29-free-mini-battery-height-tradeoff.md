@@ -1,7 +1,7 @@
 ---
 title: On free-mini the battery height trades forward-flight trim torque against control authority, and a higher torque cap alone does not fix the battery-up bird
 date: 2026-11-29
-status: current
+status: re-check
 tags: [free-flight, design, cpu, control, cruise, negative-result]
 ---
 
@@ -52,3 +52,7 @@ in its nose-down sign; sin_t1 +0.029 mNm at no torque cost; the wingbeat stays p
 Closed-loop forward flight at any height; the learned gain with memory (`opt/mini/learn_memory_gain.py`) and the
 GPU co-design with a flapping gate and the battery height as a gene (`opt/codesign_flight.py --stroke-max-deg`,
 `ADDITIVE`) were running, not finished.
+
+## Status notes
+Re-check since 2026-12-21 (`2026-12-21-mini-physics-audit`). The lever-arm argument is geometry and should hold. The
+torques, speeds and survival counts are on the old physics, with wings that pass through each other.

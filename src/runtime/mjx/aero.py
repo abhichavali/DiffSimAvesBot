@@ -26,7 +26,7 @@ import math
 import jax
 import jax.numpy as jnp
 
-from runtime.aero import _SIDE_SIGNS, RHO_AIR, AeroParams
+from runtime.aero import _SIDE_SIGNS, CRD_CHORD34, RHO_AIR, AeroParams
 
 _PI = math.pi
 
@@ -71,6 +71,7 @@ def aero_strip(
     num_blade: int,
     rho: float = RHO_AIR,
     dt: float,
+    chord34: bool = False,
 ) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
     """Force and pitching moment for one blade strip, in the root-site frame.
 
@@ -91,7 +92,7 @@ def aero_strip(
 
     # --- Rotational drag: exact chordwise integral (see the numpy model) ---
     wsum = omega_w[1] + omega_b[1]
-    k0 = 0.5 * rho * wsum * jnp.abs(wsum) * (Rw / num_blade) * p.Crd
+    k0 = 0.5 * rho * wsum * jnp.abs(wsum) * (Rw / num_blade) * (CRD_CHORD34 if chord34 else p.Crd)
     u0, u1 = x_rot, x_rot - 1.0
     Fik_lt = sFik * k0 * chord**3 * (u0**2 * jnp.abs(u0) - u1**2 * jnp.abs(u1)) / 3.0
     Tik_lt = -k0 * chord**4 * (u0**3 * jnp.abs(u0) - u1**3 * jnp.abs(u1)) / 4.0
@@ -108,6 +109,11 @@ def aero_strip(
 
     acc_xw = (vle[0] - vleLI[0]) / dt
     omega_yw_dot = omega_w_d[1]
+    c4 = p.c4
+    if chord34:  # the polar at the 3/4-chord point, no separate rotational forces (see the numpy model)
+        lead = (vle[2] == 0.0) | ((vle[2] > 0.0) == (sLift > 0))
+        vle = vle.at[0].add(wsum * sCof * (x_rot - jnp.where(lead, 0.75, 0.25)) * chord)
+        Fik_lt, c4 = jnp.zeros_like(Fik_lt), 0.0
 
     # --- Velocity direction & folded angle of attack (branch-free) ---
     # Double where: sqrt and arctan2 never see the 0 (their tangents there are NaN,
@@ -140,7 +146,7 @@ def aero_strip(
 
     # --- Rotational circulation force ---
     circulation_rot = _PI * (jnp.where(hinge_leads, 0.75, 0.25) - x_rot) * chord**2 * omega_w[1]
-    f_rot_x = p.c4 * (Rw / num_blade) * rho * circulation_rot * norm_v
+    f_rot_x = c4 * (Rw / num_blade) * rho * circulation_rot * norm_v
     F_rot_i = jnp.stack([f_rot_x, jnp.zeros_like(f_rot_x), jnp.zeros_like(f_rot_x)])
 
     # --- Added mass ---
@@ -198,6 +204,7 @@ def aero_wing(
     num_blade: int,
     rho: float = RHO_AIR,
     dt: float,
+    chord34: bool = False,
 ) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
     """Per-strip forces/torques for a whole wing, in the root-site frame.
 
@@ -224,6 +231,7 @@ def aero_wing(
             num_blade=num_blade,
             rho=rho,
             dt=dt,
+            chord34=chord34,
         )
 
     return jax.vmap(strip)(span_fracs, chords, x_rot)

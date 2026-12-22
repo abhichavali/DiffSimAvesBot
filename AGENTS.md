@@ -175,8 +175,8 @@ uv run python -m tests.golden check [--quick]      # behavior check (see below)
   every step. Keep the CPU (`runtime/aero.py`) and MJX (`runtime/mjx/aero.py`)
   implementations consistent: change both or neither, then run
   `uv run python opt/diag_mjx_cpu_parity.py --steps 40` (per-step CPU vs MJX diff).
-- **No fake forces**: aero and the wing-pitch limiter are the only terms in
-  `qfrc_applied`; free flight gets no assist wrench, weight cancel or scaled gravity. The
+- **No fake forces**: `qfrc_applied` holds only aero, the wing-pitch limiter and, with
+  `slack_damping = false`, the correction that makes the tendons strings; free flight gets no assist wrench, weight cancel or scaled gravity. The
   bird is flown only through its four crank motors.
 - Do not hand-edit a compiled `scene.xml`; edit the `.tg` and recompile.
 - Commits: one change per commit, imperative subject in the repo's style (`git log`).
@@ -241,7 +241,7 @@ uv run python -m tests.golden check [--quick]      # behavior check (see below)
   finding `2026-11-29-free-mini-redesign`; made with `opt/mini/`, see its README). It breaks three habits of the 0.70 m birds: `hover.trim` and `hover.lqr`
   do not work on it (trim it with `opt/mini/dtrim.py`, control it with `opt/mini/sysid.py`'s `--ctrl` file `hover_arx.npz`), the `opt/` tools need
   `--dt-ms 0.02` / `DT_MS=0.02`, and any search at this size must check the stroke angle: without that check it finds a rotor (the wing turning full
-  revolutions, which the model allows because tendons pass through each other).
+  revolutions, which the model allows because tendons pass through each other). Its two wings also pass through each other (Known bugs).
 - `designs/hummer/free-mini2/` is `free-mini` at 0.21 m tip to tip with the crank motor sized for the bird (`disk { damping, armature, kv }` x0.16;
   finding `2026-12-02-free-mini2-sized-motor`): 23.1 g, 19.41 Hz, 87 mNm, 13.2 W; it recovers pushes inside 108 mNm and flies 2 m/s forward, reverse and up
   and 1 m/s down (`sched_fwd.npz`, `sched_axes.npz`, `opt/mini/msched.py fly`). With the light rotor, identify with `KICK_SCALE=0.1 U_STD=0.002` and 6-beat
@@ -294,7 +294,7 @@ for CPU/numpy, within `JAX_RTOL` for JAX/MJX. The harness docstring is the contr
   checks of command flight disable contacts (`opt/hover_cmd.py cpu`; the viewer moves the floor away).
   The committed `designs/hummer/free-hover/lqr.npz` is stale against today's code (A 15.6%, B 8.4% off):
   linearize afresh (in x64 on the device: float32 finite differences are 12-17% off) for new designs.
-- **Free-bird crank power is mostly the crank disk hinges' damping** (`emit_mjcf.py` hard-codes `damping="0.001"`):
+- **Free-bird crank power is mostly the crank disk hinges' damping** (`disk { damping }` in the `.tg`, 0.001 N m s/rad unless it is set):
   4 x 0.001 x w^2 = ~3/4 of hover power, aero ~1/5. W/N comparisons are mostly crank-speed comparisons; lower W/N
   means more lift per revolution (finding `2026-10-26-crank-hinge-damping-dominates-power`). Score a free-bird design
   with >= 30 cradle beats and check the beat-to-beat lift spread. Below ~7 Hz the default 1.5 Hz launch cradle rings
@@ -356,7 +356,15 @@ Keep this list and `opt/README.md` "Known issues" in sync.
   `range` limit is soft (default solref) and is exceeded by up to 50%. Every committed design, policy and paper
   number was derived this way. `pull_only = true` under `tendons:` emits cables (slack below rest; the damper
   still acts): free-fast, re-trimmed with a new LQR, then hovers at 6.83 Hz, 11.2 W and 169 mNm instead of 5.89 Hz, 8.57 W and 123 mNm
-  (finding `2026-11-28-tendons-are-two-way-springs`). The default stays two-way.
+  (finding `2026-11-28-tendons-are-two-way-springs`). The default stays two-way. Even then the damper pushes (1.4 N in a mini hover, and
+  about 1 W of its power); `slack_damping = false` makes the tendons strings (finding `2026-12-21-mini-physics-audit`).
+- Mini designs (`free-mini`, `free-mini2`, `free-mini2-codesign`; finding `2026-12-21-mini-physics-audit`):
+  - The two wings pass through each other every beat, 25-37 mm past the midplane. There is no wing contact, and
+    `es4.py` and `codesign_flight.py` check only the stroke angle (`opt/mini/realism.py` finds it).
+  - On the last two, the soft tendon range limits feed 0.54 / 0.87 W into the wingbeat (20 ms solref, 52 ms beat).
+  - With the limits off, the polar at the 3/4 chord and a downwash, the same control lifts 59% / 54% of their weight.
+    The fixes are opt-in `.tg` keys (`add-or-edit-design` skill, "Corrected physics"); `free-mini3` uses them and its wings clear.
+    Its tendons still pass through each other, and its struts clear by only 0.2 mm.
 - Free flight: the free-flight renders (`render_configs`, `render_flight_phases`,
   `render_stroke_plane`) drive the plain control, not the hover policy, so the bird falls.
   `view_free_hover.py` and the GUI treat any `closed_loop` npz as a state MLP, so a `hover.reduced`

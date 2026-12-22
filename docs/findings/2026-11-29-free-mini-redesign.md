@@ -1,7 +1,7 @@
 ---
 title: The free bird at the planned robot's size (free-mini) hovers at 19.4 Hz inside the 200 mNm cap, but needs a model with memory and has no torque left for pushes
 date: 2026-11-29
-status: current
+status: re-check
 tags: [free-flight, design, cpu, control, tendons, negative-result]
 ---
 
@@ -79,3 +79,9 @@ PYTHONPATH=src uv run python opt/verify_hover.py --tg $D/shoulder.tg --control $
   planned actuators would change both.
 - The wingbeat puts nearly all lift in one fast half-stroke (peak 2.6 N, 12 times the weight). Nothing in the search
   asked for an even wingbeat.
+
+## Status notes
+Re-check since 2026-12-21 (`2026-12-21-mini-physics-audit`). free-mini's wings also pass through each other, by up to
+25 mm. Its lift was not measured on the corrected physics. The rotor warning (point 1) stands. In point 4 the measured
+model errors stand, but the reaction-wheel explanation is wrong: `armature` adds no momentum to the body. The disk's own
+inertia does, and it is 1e-6 kg m^2, 1% of the value used there.

@@ -19,6 +19,7 @@ constructing the sim. ``morph`` is the Morphology the model was compiled from.
 """
 
 import mujoco
+import numpy as np
 
 from runtime.aero import AeroBladeRuntime
 from runtime.crank import CRANK_ACTUATORS, sync_crank_disks_at_rest
@@ -36,6 +37,14 @@ def rest_state(model, morph, phase_lag: float | None = None) -> mujoco.MjData:
     return data
 
 
+def tendon_push(model, data) -> np.ndarray:
+    """Per tendon, the part of its spring and damper force [N] that a string cannot carry: all of it while the tendon is slack, and any
+    push while it is taut. For ``pull_only`` tendons with ``slack_damping = false``."""
+    stretch = data.ten_length - model.tendon_lengthspring[:, 1]
+    force = model.tendon_stiffness * np.maximum(stretch, 0) + model.tendon_damping * data.ten_velocity
+    return np.where(stretch > 0, np.minimum(force, 0), force)
+
+
 class PlateWingSim:
     """A plate-wing model at rest plus its aero and pitch limiter; ``step`` advances it.
 
@@ -48,6 +57,9 @@ class PlateWingSim:
         self.data = rest_state(model, morph, phase_lag)
         self.aero = AeroBladeRuntime(model, morph, substep=aero_substep)
         self.pitch = WingPitchLimiter(model, self.data, morph)
+        self.strings = not morph.tendons.slack_damping
+        if self.strings and not morph.tendons.pull_only:
+            raise ValueError("slack_damping = false needs pull_only = true")
         if pitch_params is not None:
             (self.pitch.upstroke_pitch, self.pitch.downstroke_pitch,
              self.pitch.upstroke_stiffness, self.pitch.downstroke_stiffness) = (float(x) for x in pitch_params)
@@ -65,6 +77,10 @@ class PlateWingSim:
         data.ctrl[:] = 0.0
         self.aero.apply(model, data)
         self.pitch.apply(model, data)
+        if self.strings:                                    # as of the last step, like the aero
+            for t, f in enumerate(tendon_push(model, data)):
+                row = slice(model.ten_J_rowadr[t], model.ten_J_rowadr[t] + model.ten_J_rownnz[t])
+                data.qfrc_applied[model.ten_J_colind[row]] += data.ten_J[row] * f
         data.ctrl[self.crank_ids] = ctrl
         return self.aero.lift()
 

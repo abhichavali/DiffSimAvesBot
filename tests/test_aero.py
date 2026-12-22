@@ -176,3 +176,72 @@ def test_mjx_aero_tangents_are_finite_at_zero_strip_velocity(omega):
     x = jnp.array([*omega, 0.0, 0.0, 0.0])
     assert np.isfinite(jax.jacfwd(out)(x)).all()
     assert np.isfinite(jax.grad(lambda y: out(y).sum())(x)).all()
+
+
+def test_corrected_physics_matches_on_cpu_and_mjx(tmp_path):
+    """The opt-in keys (chord34 polar, downwash, body drag, hinge rest angle, no tendon limits) on a free bird moving at 3 m/s:
+    CPU and MJX give the same generalized force, and each key does what it says."""
+    from hover import launch as L
+    src = ROOT / "designs/hummer/free-mini2-codesign"
+    text = (src / "shoulder.tg").read_text()
+    for a, b in (("    pull_only = true\n", "    pull_only = true\n    limited = false\n"),
+                 ("        initial    = 0.0 rad\n", "        initial    = 0.0 rad\n        rest = 20 deg\n"),
+                 ("        blades      = 4\n", "        blades = 4\n        rotation = chord34\n        induced = 0.5\n        body_cda = 0.0004\n")):
+        assert text.count(a) == 1
+        text = text.replace(a, b)
+    tg = tmp_path / "shoulder.tg"; tg.write_text(text)
+    bird = L.load_bird(tg, control=src / "control.tg")
+    m, d = bird.model, mujoco.MjData(bird.model)
+    assert not m.tendon_limited.any()
+    np.testing.assert_allclose(m.qpos_spring[m.joint("L_wing_pitch").qposadr], np.radians(20))
+    rng = np.random.default_rng(0)
+    d.qvel[:] = rng.normal(size=m.nv)
+    for j in np.flatnonzero(m.jnt_type == mujoco.mjtJoint.mjJNT_FREE):
+        d.qvel[m.jnt_dofadr[j]] += 3.0
+    mujoco.mj_forward(m, d)
+    cpu = AeroBladeRuntime(m, bird.morph)
+    assert cpu.chord34 and cpu.v_hover > 0 and cpu.cda == 0.0004
+    cpu.apply(m, d)
+    cfg = build_aero_config(m, bird.morph)
+    q = np.asarray(aero_wrench(mjx.put_model(m), mjx.put_data(m, d), cfg, init_aero_state(cfg))[0])
+    np.testing.assert_allclose(q, d.qfrc_applied, atol=2e-5 * np.abs(d.qfrc_applied).max())
+
+
+def test_corrected_physics_against_hand_values(tmp_path):
+    """Values worked out here and not in the code: the parity tests cannot see a mistake that CPU, C and MJX share."""
+    from hover import launch as L
+    from runtime.aero import RHO_AIR, STROKE_AREA, aerodynamics
+    src = ROOT / "designs/hummer/free-mini2-codesign"
+    text = (src / "shoulder.tg").read_text()
+    a = "        blades      = 4\n"
+
+    def runtime(keys, speed):
+        tg = tmp_path / "shoulder.tg"; tg.write_text(text.replace(a, a + keys))
+        bird = L.load_bird(tg, control=src / "control.tg"); m, d = bird.model, mujoco.MjData(bird.model)
+        for j in np.flatnonzero(m.jnt_type == mujoco.mjtJoint.mjJNT_FREE):
+            d.qvel[m.jnt_dofadr[j]] = speed
+        mujoco.mj_forward(m, d); r = AeroBladeRuntime(m, bird.morph); r.apply(m, d)
+        return m, d, r
+
+    # Body drag: 1/2 rho CdA V^2 backward through the center of mass of the airframe and what is bolted to it, so no moment about it.
+    (m, d, _), (_, bare, _) = runtime("        body_cda = 0.0004\n", 3.0), runtime("", 3.0)
+    af = m.body("airframe").id
+    own = [b for b in range(m.nbody) if m.body_rootid[b] == af]
+    com = np.average(d.xipos[own], axis=0, weights=m.body_mass[own])
+    assert np.linalg.norm(com - d.xpos[af]) > 0.05                       # the airframe's own origin is somewhere else
+    jacp = np.zeros((3, m.nv)); mujoco.mj_jac(m, d, jacp, None, com, af)
+    np.testing.assert_allclose(d.qfrc_applied - bare.qfrc_applied, jacp.T @ [-0.5 * RHO_AIR * 0.0004 * 9.0, 0, 0], atol=1e-12)
+
+    # Downwash: half of Glauert's v, which solves v = v_h^2 / sqrt(V^2 + v^2).
+    for speed in (0.0, 1.0, 5.0):
+        m, _, r = runtime("        induced = 0.5\n", speed)
+        vh2 = m.body_mass.sum() * 9.81 / (2 * RHO_AIR * STROKE_AREA * (r.geometry.root_offset + r.geometry.length) ** 2)
+        v = r.w_air / 0.5
+        np.testing.assert_allclose(v * np.hypot(speed, v), vh2, rtol=1e-9)
+
+    # A wing pitching about its hinge in still air: the drag of a flat plate normal to the flow, integrated along the chord.
+    c, xr, w, still = 0.05, 0.25, 80.0, np.zeros(3)
+    _, torque = aerodynamics("L", np.array([0, w, 0]), still, still, still, 0, 1e-3, 0.09, 1, RHO_AIR, c, x_rot=xr, root=0.0, chord34=True)
+    cd90 = 1.92 - 1.55 * np.cos(np.radians(2.04 * 90 - 9.82))
+    plate = -0.5 * RHO_AIR * cd90 * w ** 2 * 0.09 * c ** 4 * (xr ** 4 + (1 - xr) ** 4) / 4
+    assert 0.85 < torque[1] / plate < 1.15                                # 2.1 when the damping was counted twice

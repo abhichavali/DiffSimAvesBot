@@ -71,6 +71,11 @@ def emit_mjcf(
         ET.SubElement(payload, "geom", name="payload_box", type="box", mass=str(place.payload_mass),
                       size=vec3([place.payload_lx / 2, place.payload_ly / 2, place.payload_lz / 2]),
                       rgba="0.2 0.2 0.22 1", contype="0", conaffinity="0", group="2")
+        if place.board_mass > 0:
+            ET.SubElement(payload, "geom", name="payload_box_top", type="box", mass=str(place.board_mass),
+                          pos=vec3([place.board_x - place.payload_x, 0.0, place.payload_drop - place.board_drop]),
+                          size=vec3([place.board_lx / 2, place.board_ly / 2, place.board_lz / 2]),
+                          rgba="0.1 0.35 0.2 1", contype="0", conaffinity="0", group="2")
 
     _add_tendons(root, compiled, motor_tendon_ranges, color_structural_tendons)
     _add_actuators(root, compiled)
@@ -154,7 +159,8 @@ def _add_defaults(root: ET.Element, morph) -> None:
     ET.SubElement(col, "geom", group="3")
     td = morph.tendons.defaults
     string_def = ET.SubElement(default_el, "default", {"class": "string"})
-    ET.SubElement(string_def, "tendon", width=str(td.width), rgba="0.8 0.2 0.2 1", limited="true")
+    ET.SubElement(string_def, "tendon", width=str(td.width), rgba="0.8 0.2 0.2 1",
+                  limited="true" if morph.tendons.limited else "false")
 
 
 def _emit_shoulder(worldbody: ET.Element, shoulder: CompiledShoulder, morph) -> None:
@@ -203,7 +209,7 @@ def _emit_wing(parent: ET.Element, shoulder: CompiledShoulder, morph) -> None:
         axis=pitch_axis,
         limited="true",
         range=vec2(pitch.range_rad),
-        springref="0.0",
+        springref=str(pitch.rest_rad),
         # Passively free: one-sided pitch deadbands are applied at runtime.
         stiffness="0",
         damping="0",
@@ -282,7 +288,7 @@ def _emit_wing(parent: ET.Element, shoulder: CompiledShoulder, morph) -> None:
         # Explicit mass: without it the STL takes MuJoCo's default density
         # (1000 kg/m^3 -> ~17.7 g) and the wing is ~140x over its real
         # 0.13-0.14 g, burying aero pitch torques under inertia.
-        "mass": "0.00012",
+        "mass": str(morph.wing.mass),
     }
     # Visual-only: the wing carries no collision geom. The flapper never contacts
     # anything, and a mesh collider forces MJX onto its slow/inaccurate convex-mesh
@@ -361,9 +367,9 @@ def _emit_crank_disk(parent: ET.Element, disk_name: str, disk: CompiledDisk, mor
     ET.SubElement(
         disk_body,
         "inertial",
-        pos="0 0 0",
+        pos=f"0 0 {-spec.drop}" if spec.drop else "0 0 0",
         mass="0.005",
-        fullinertia="1e-6 2e-6 1e-6 0 0 0",
+        fullinertia="1e-6 2e-6 1e-6 0 0 0" if spec.inertia is None else f"{spec.inertia / 2} {spec.inertia / 2} {spec.inertia} 0 0 0",
     )
     ET.SubElement(
         disk_body,
@@ -371,6 +377,7 @@ def _emit_crank_disk(parent: ET.Element, disk_name: str, disk: CompiledDisk, mor
         name=f"{disk_name}_disk_geom",
         type="cylinder",
         size=f"{spec.radius} {spec.disk_half_height}",
+        **({"pos": f"0 0 {-spec.drop}"} if spec.drop else {}),
         rgba=disk_rgba,
         contype="0",
         conaffinity="0",

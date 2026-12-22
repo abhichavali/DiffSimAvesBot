@@ -13,8 +13,7 @@ name = bi-shoulder
 # searched frequency. 22.2 g, 0.25 m tip to tip, 19.41 Hz, 139 deg stroke, 189 mNm peak crank torque, 63 W (96% of it
 # the 0.001 N m s/rad crank bearing damping kept from the large bird). The control carries no harmonics. It hovers
 # under hover_arx.npz (opt/verify_hover.py --ctrl): an LQR on a per-wingbeat model with one wingbeat of memory, because
-# the crank rotors (armature 1e-4 kg m^2) hold several times the bird's own angular momentum and hover.lqr's
-# memoryless model mispredicts its lateral motion.
+# hover.lqr's memoryless model mispredicts its lateral motion.
 # The FREE-FAST notes it replaces: designs/hummer/free-fast/shoulder.tg.
 # FREE-LOWTORQUE: designs/hummer/free-lowfreq after two more CPU evolution-strategy stages (2026-10-27): stage 3 added the 12
 # L/R tendon pairs (stiffness, pretension) on trimmed hover power, stage 4 minimised the trimmed peak crank torque (finding
@@ -66,8 +65,8 @@ placement:
     lateral_offset = -10.95623598 mm
 
 tendons:
-    # damping 0.05 N s/m = fiber tendons (Dyneema/aramid, loss factor ~1.6% at 10 Hz); the seed's 0.5
-    # is elastomer-like and costs ~12% lift.
+    # The tendons are elastomer cords, not fiber: they stretch by up to 92-93% of their rest length in the wingbeat
+    # (docs/findings/2026-12-21-mini-physics-audit.md).
     defaults { stiffness: 200 N/m, damping: 0.5, pretension: 0.827, width: 0.3 mm }
     length = derived
     pull_only = true

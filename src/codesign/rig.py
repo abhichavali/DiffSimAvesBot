@@ -74,6 +74,8 @@ def setup(tg_path: Path, scene_path: Path, *, aero_substep: int = 4, integrator:
         symmetrize_wings(model)  # BEFORE MjData/put_model: both wings must be one design
     morph = load_morphology(tg_path)
     require_bird(morph, "hummer", tool="the codesign optimizer")
+    if not morph.tendons.slack_damping:
+        raise ValueError("the codesign optimizer has no string tendons: remove slack_damping = false from the design")
     data = rest_state(model, morph)
 
     control = load_control_for_morphology(tg_path)

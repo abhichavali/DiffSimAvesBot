@@ -138,7 +138,7 @@ def restyle_small(model, joint_scale: float, payload_rgba=(0.55, 0.57, 0.62, 0.1
             model.geom_size[g, 0] *= joint_scale
         elif n.endswith("_disk_geom"):
             model.geom_size[g, 1] *= joint_scale
-        elif n == "payload_box":
+        elif n.startswith("payload_box"):
             model.geom_rgba[g] = payload_rgba
 
 

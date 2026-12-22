@@ -76,6 +76,13 @@ class Placement:
     payload_lx: float = 0.02
     payload_ly: float = 0.03
     payload_lz: float = 0.05
+    # A second box of the same payload (the flight board, above the wings), given the same way. 0 mass = none.
+    board_mass: float = 0.0
+    board_x: float = 0.0
+    board_drop: float = 0.0
+    board_lx: float = 0.026
+    board_ly: float = 0.026
+    board_lz: float = 0.005
 
 
 @dataclass
@@ -117,6 +124,12 @@ class TendonNet:
     # False (every committed design): each tendon, motor tendons included, is a two-way spring and pushes
     # when shorter than its rest length. True: a cable, slack below its rest length.
     pull_only: bool = False
+    # False: no `range` limit on any tendon. The limit rows are soft and slow against a mini bird's wingbeat (20 ms
+    # solref vs 52 ms), get overrun by up to 80% and feed energy in (+0.5 to +0.9 W in hover).
+    limited: bool = True
+    # MuJoCo's tendon damper also acts on a slack tendon, and pushes. False (needs pull_only): a slack tendon carries no force and a
+    # taut one never pushes. Applied by the step loops, not the MJCF: runtime.sim, hover/fast.c, hover.mjx_vector.
+    slack_damping: bool = True
 
 
 @dataclass
@@ -133,6 +146,12 @@ class DiskSpec:
     # 0.70 m birds' values; free-mini2 scales both with the crank radius squared.
     damping: float = 0.001
     armature: float = 0.0001
+    # Moment of inertia of the crank disk's own body about its hinge [kg m^2], half of it about the other two axes: m r^2 / 2.
+    # None = the 0.70 m birds' constant: 1e-6 about the hinge, 2e-6 across it (15x too large for a 2.5 g disk of 7 mm radius).
+    inertia: float | None = None
+    # How far [m] the motor (the disk's cylinder and mass) sits below the plane its tendon pin turns in. At 0 the pin is in the
+    # middle of the disk's thickness and the motor tendon cuts through the disk.
+    drop: float = 0.0
     ctrlrange: Tuple[float, float] = (-10.0, 10.0)
     solreflimit: Tuple[float, float] = (0.02857142857142857, 1.0)
     # Crank THROW (m) = radius of the tendon pin from the hinge axis. Defaults to
@@ -176,6 +195,9 @@ class MotorFoot:
     foot_outset: float | None = None
     # Per-motor tendon spring rest length override. None ⇒ use Motors.tendon_rest_length.
     tendon_rest_length: float | None = None
+    # Moves this motor alone [m], on top of DiskSpec.disk_dx / disk_dy (left motor; the right one is its mirror image).
+    disk_dx: float = 0.0
+    disk_dy: float = 0.0
 
 
 @dataclass
@@ -204,6 +226,9 @@ class WingPitch:
     downstroke_stiffness: float = 0.5
     damping: float = 0.0005
     initial_rad: float = 0.35
+    # Hinge rest angle relative to the strut [rad]: the middle of the free band. The shoulder holds the strut twisted by
+    # -20 to -30 deg on average, which this takes out so that both half-strokes lift.
+    rest_rad: float = 0.0
     range_rad: Tuple[float, float] = (-1.0, 1.0)
     armature: float = 1e-5
     upstroke_pitch_rad: float = math.radians(15)
@@ -213,6 +238,14 @@ class WingPitch:
 @dataclass
 class WingAero:
     blades: int = 4
+    # Where the lift / drag polar reads the flow. "hinge": at the pitch hinge, with a separate rotational circulation
+    # (2 pi slope, no stall) and rotational drag on top. "chord34": at the 3/4-chord point, which holds the rotation, so
+    # the force stays inside the polar's range; those two extra forces are then off (the pitch damping moment stays).
+    rotation: str = "hinge"
+    # Uniform downwash, as a fraction of momentum theory's hover induced velocity (free airframe only; it fades with speed).
+    induced: float = 0.0
+    # Drag area CdA of the airframe [m^2], a quadratic drag at its centre of mass (free airframe only).
+    body_cda: float = 0.0
 
 
 @dataclass
@@ -391,6 +424,7 @@ class Wing:
     # it sets where the pitch hinge crosses the chord; a smaller wing needs a smaller drop.
     attach_drop: float = 0.035
     mesh_file: str = "wing.stl"
+    mass: float = 0.00012  # kg, the wing mesh (the root rod and hub add 1.5e-5)
     pitch: WingPitch = field(default_factory=WingPitch)
     aero: WingAero = field(default_factory=WingAero)
     # None -> the legacy flat plate + aero blade sites (hummingbird).

@@ -32,7 +32,8 @@ numbers. Never hand-edit a compiled `scene.xml`: edit the `.tg` and recompile.
   Rest length = posed anchor distance x pretension: never write a length. `pull_only = true` (a line
   beside `length = derived`) makes every tendon, motor tendons included, a cable that is slack below its
   rest length. Without it each tendon is a two-way spring and pushes when short (AGENTS.md "Known bugs");
-  a design's policy must be re-derived after switching.
+  a design's policy must be re-derived after switching. `limited = false` (same place) removes the `range` limit from
+  every tendon, motor tendons included. The limits are soft and feed energy into a mini bird's wingbeat.
 - **Overrides** are per tendon, by compiled name, L and R separately:
   `overrides:` then `L_t1_to_t1_2 { stiffness: 184.4553 N/m, pretension: 0.743129 }`.
   There are no per-sigma-family overrides. See `designs/hummer/hover-soft-it009p/shoulder.tg`.
@@ -51,7 +52,33 @@ numbers. Never hand-edit a compiled `scene.xml`: edit the `.tg` and recompile.
   value there.
 - **Wing pitch**: `free_angle` (whole dead band) + `stiffness`, or the asymmetric
   `upstroke_pitch` / `downstroke_pitch` (half-bands) + `upstroke_stiffness` /
-  `downstroke_stiffness`.
+  `downstroke_stiffness`. `rest = 20 deg` (default 0) moves the middle of the free band relative to the strut.
+- **Corrected physics** (opt-in; the defaults keep every committed design as it was; why: finding
+  `2026-12-21-mini-physics-audit`). Turning any of these on needs a new trim and a new policy.
+
+  | block | key | default | effect |
+  |---|---|---|---|
+  | `tendons:` | `limited = false` | `true` | no range limit on any tendon |
+  | `tendons:` | `slack_damping = false` | `true` | with `pull_only = true`: a slack tendon carries no force and a taut one never pushes (MuJoCo's tendon damper does both). Applied by the step loops (`PlateWingSim`, `fast.c`, the MJX `physics_step`), not the MJCF: the rest settle and `hover.env` ignore it, and `opt/optimize_control.py` refuses it |
+  | `wing on ...:` | `mass = 0.2 g` | 0.12 g | wing mesh mass; the default does not follow the wing's size |
+  | `pitch:` | `rest = 20 deg` | 0 | hinge rest angle relative to the strut |
+  | `aero:` | `rotation = chord34` | `hinge` | the polar reads the flow at the 3/4-chord point; the separate rotational lift and drag forces are off, and the pitching damping drops to what the polar does not cover |
+  | `aero:` | `induced = 0.5` | 0 | uniform downwash, as a fraction of momentum theory's induced velocity at the current airspeed (Glauert) |
+  | `aero:` | `body_cda = 0.0004` | 0 | body drag area in m^2 (write no unit); the drag acts at the airframe's center of mass |
+  | `motors:` | `disk { ..., inertia: 6.5e-8 }` | 1e-6 | the crank disk's own inertia about its hinge in kg m^2 (write no unit): m r^2 / 2. Unset keeps the 0.70 m birds' constant, 15x too large for a 2.5 g disk of 7.2 mm radius |
+
+  `motors: disk { ..., drop: 4 mm }` puts each motor (the disk's cylinder and mass) that far behind the plane its tendon pin turns in. At the
+  default 0 the pin is in the middle of the disk's 4 mm and the motor tendon cuts through its own disk.
+
+  `motors: attach_radius_t4`, `attach_along_edge_t4`, `disk_dx_t4`, `disk_dy_t4` (or `_t1`) give one motor its own tendon attachment and its own
+  place (added to the disk's `disk_dx` / `disk_dy`). They keep the t4 motor tendon from passing through the shoulder's tendons.
+
+  `placement: board_mass` (with `board_x`, `board_drop`, `board_lx/ly/lz`) adds a second payload box, the flight board; it needs a
+  `payload_mass`.
+
+  `induced` and `body_cda` act only on the free airframe, not on the bench rig. CPU, MJX and the C loop (`HOVER_FAST=1`)
+  all read these keys. For a small motor also set `disk { damping, armature }`: 0.00003 and 0.0000025 fit a 3 g
+  motor at 57:1.
 - **control.tg**: `bird`, `harmonics = K`, `fundamental_frequency = <Hz> Hz` (must equal
   a0 / 2pi: the crank is a velocity servo), `a0` (rad/s), `a_n` / `b_n` absolute. A **flight control**
   (free-standing bird, `src/hover/policy.py`) adds per-crank `a_n.<crank>` / `b_n.<crank>`,

@@ -109,7 +109,7 @@ def beat_var(S, ar, c: F.Carry, theta, n, n_max: int):
             qf, ns = jax.lax.cond(c.i % S.substep == 0, recompute, lambda _: (c.qfrc, c.st), None)
             return qf, (qf, ns)
 
-        dx, (qf, st) = rollout.physics_step(ar.mx, dx, ctrl, ar.pitch, aero)
+        dx, (qf, st) = rollout.physics_step(ar.mx, dx, ctrl, ar.pitch, aero, S.strings)
         nc = F.Carry(dx, st, qf, (c.i + 1) % S.substep, c.e + w * S.dt - gear * (dx.qpos[cq] - q_c))
         nc = rollout.match_dtypes(nc, c)
         return jax.tree_util.tree_map(lambda x, y: jnp.where(j < n, x, y), nc, c), None

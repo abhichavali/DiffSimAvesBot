@@ -31,7 +31,8 @@ def _reset_pitch_to_neutral(model, data, wing_name: str) -> None:
     qpos_adr = model.jnt_qposadr[joint_id]
     dof_adr = model.jnt_dofadr[joint_id]
     # Configured neutral (joint `ref`); identical for L and R, so symmetric.
-    data.qpos[qpos_adr] = float(model.qpos0[qpos_adr])
+    # Its springref carries `wing.pitch.rest`, the hinge's rest offset (the joint has no built-in spring).
+    data.qpos[qpos_adr] = float(model.qpos0[qpos_adr] + model.qpos_spring[qpos_adr])
     if dof_adr >= 0:
         data.qvel[dof_adr] = 0.0
     # No built-in spring: the joint is passively free. WingPitchLimiter applies

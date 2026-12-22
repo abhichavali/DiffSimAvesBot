@@ -137,7 +137,7 @@ class Cradle:
                 qf, ns = jax.lax.cond(c.i % S.substep == 0, recompute, lambda _: (c.qfrc, c.st), None)
                 return qf, (qf, ns)
 
-            dx2, (qf, st) = rollout.physics_step(ar.mx, dx, ctrl, ar.pitch, aero)
+            dx2, (qf, st) = rollout.physics_step(ar.mx, dx, ctrl, ar.pitch, aero, S.strings)
             nc = F.Carry(dx2, st, qf, (c.i + 1) % S.substep, c.e + w * dt - gear * (dx2.qpos[cq] - q_c))
             nc = nc._replace(dx=F.unwind(S, nc.dx))
             rec = k >= acc_from

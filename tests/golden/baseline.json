@@ -52,7 +52,13 @@
      "payload_drop": 0.0,
      "payload_lx": 0.02,
      "payload_ly": 0.03,
-     "payload_lz": 0.05
+     "payload_lz": 0.05,
+     "board_mass": 0.0,
+     "board_x": 0.0,
+     "board_drop": 0.0,
+     "board_lx": 0.026,
+     "board_ly": 0.026,
+     "board_lz": 0.005
     },
     "tendons": {
      "defaults": {
@@ -283,7 +289,9 @@
        "color": null
       }
      },
-     "pull_only": false
+     "pull_only": false,
+     "limited": true,
+     "slack_damping": true
     },
     "motors": {
      "disk": {
@@ -293,6 +301,8 @@
       "kv": 1.0,
       "damping": 0.001,
       "armature": 0.0001,
+      "inertia": null,
+      "drop": 0.0,
       "ctrlrange": [
        -120.0,
        120.0
@@ -317,7 +327,9 @@
        "attach_radius": 1.0,
        "crank_throw": null,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       },
       {
        "station": 4,
@@ -325,7 +337,9 @@
        "attach_radius": 1.0,
        "crank_throw": 0.025,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       }
      ],
      "tendon_rest_length": 0.054,
@@ -340,11 +354,13 @@
      "mount_arm": 0.055,
      "attach_drop": 0.035,
      "mesh_file": "wing.stl",
+     "mass": 0.00012,
      "pitch": {
       "upstroke_stiffness": 0.05,
       "downstroke_stiffness": 0.05,
       "damping": 1e-05,
       "initial_rad": 0.0,
+      "rest_rad": 0.0,
       "range_rad": [
        -0.7,
        0.7
@@ -354,7 +370,10 @@
       "downstroke_pitch_rad": 0.08726646259971647
      },
      "aero": {
-      "blades": 4
+      "blades": 4,
+      "rotation": "hinge",
+      "induced": 0.0,
+      "body_cda": 0.0
      },
      "bones": null
     }
@@ -7139,7 +7158,13 @@
      "payload_drop": 0.0,
      "payload_lx": 0.02,
      "payload_ly": 0.03,
-     "payload_lz": 0.05
+     "payload_lz": 0.05,
+     "board_mass": 0.0,
+     "board_x": 0.0,
+     "board_drop": 0.0,
+     "board_lx": 0.026,
+     "board_ly": 0.026,
+     "board_lz": 0.005
     },
     "tendons": {
      "defaults": {
@@ -7225,7 +7250,9 @@
      ],
      "edge_overrides": {},
      "individual_overrides": {},
-     "pull_only": false
+     "pull_only": false,
+     "limited": true,
+     "slack_damping": true
     },
     "motors": {
      "disk": {
@@ -7235,6 +7262,8 @@
       "kv": 1.0,
       "damping": 0.001,
       "armature": 0.0001,
+      "inertia": null,
+      "drop": 0.0,
       "ctrlrange": [
        -120.0,
        120.0
@@ -7259,7 +7288,9 @@
        "attach_radius": 1.0,
        "crank_throw": null,
        "foot_outset": null,
-       "tendon_rest_length": 0.047700000000000006
+       "tendon_rest_length": 0.047700000000000006,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       },
       {
        "station": 4,
@@ -7267,7 +7298,9 @@
        "attach_radius": 1.0,
        "crank_throw": 0.023,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       }
      ],
      "tendon_rest_length": 0.053,
@@ -7282,11 +7315,13 @@
      "mount_arm": 0.055,
      "attach_drop": 0.035,
      "mesh_file": "wing.stl",
+     "mass": 0.00012,
      "pitch": {
       "upstroke_stiffness": 0.05,
       "downstroke_stiffness": 0.05,
       "damping": 1e-05,
       "initial_rad": 0.0,
+      "rest_rad": 0.0,
       "range_rad": [
        -0.7,
        0.7
@@ -7296,7 +7331,10 @@
       "downstroke_pitch_rad": 0.08726646259971647
      },
      "aero": {
-      "blades": 4
+      "blades": 4,
+      "rotation": "hinge",
+      "induced": 0.0,
+      "body_cda": 0.0
      },
      "bones": null
     }
@@ -14081,7 +14119,13 @@
      "payload_drop": 0.0,
      "payload_lx": 0.02,
      "payload_ly": 0.03,
-     "payload_lz": 0.05
+     "payload_lz": 0.05,
+     "board_mass": 0.0,
+     "board_x": 0.0,
+     "board_drop": 0.0,
+     "board_lx": 0.026,
+     "board_ly": 0.026,
+     "board_lz": 0.005
     },
     "tendons": {
      "defaults": {
@@ -14167,7 +14211,9 @@
      ],
      "edge_overrides": {},
      "individual_overrides": {},
-     "pull_only": false
+     "pull_only": false,
+     "limited": true,
+     "slack_damping": true
     },
     "motors": {
      "disk": {
@@ -14177,6 +14223,8 @@
       "kv": 1.0,
       "damping": 0.001,
       "armature": 0.0001,
+      "inertia": null,
+      "drop": 0.0,
       "ctrlrange": [
        -120.0,
        120.0
@@ -14201,7 +14249,9 @@
        "attach_radius": 1.0,
        "crank_throw": null,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       },
       {
        "station": 4,
@@ -14209,7 +14259,9 @@
        "attach_radius": 1.0,
        "crank_throw": 0.026,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       }
      ],
      "tendon_rest_length": 0.053,
@@ -14224,11 +14276,13 @@
      "mount_arm": 0.055,
      "attach_drop": 0.035,
      "mesh_file": "wing.stl",
+     "mass": 0.00012,
      "pitch": {
       "upstroke_stiffness": 0.5,
       "downstroke_stiffness": 0.5,
       "damping": 0.0005,
       "initial_rad": 0.35,
+      "rest_rad": 0.0,
       "range_rad": [
        -1.0,
        1.0
@@ -14238,7 +14292,10 @@
       "downstroke_pitch_rad": 0.2617993877991494
      },
      "aero": {
-      "blades": 4
+      "blades": 4,
+      "rotation": "hinge",
+      "induced": 0.0,
+      "body_cda": 0.0
      },
      "bones": {
       "mount_euler_rad": [
@@ -20455,7 +20512,13 @@
      "payload_drop": 0.0,
      "payload_lx": 0.02,
      "payload_ly": 0.03,
-     "payload_lz": 0.05
+     "payload_lz": 0.05,
+     "board_mass": 0.0,
+     "board_x": 0.0,
+     "board_drop": 0.0,
+     "board_lx": 0.026,
+     "board_ly": 0.026,
+     "board_lz": 0.005
     },
     "tendons": {
      "defaults": {
@@ -20686,7 +20749,9 @@
        "color": null
       }
      },
-     "pull_only": false
+     "pull_only": false,
+     "limited": true,
+     "slack_damping": true
     },
     "motors": {
      "disk": {
@@ -20696,6 +20761,8 @@
       "kv": 1.0,
       "damping": 0.001,
       "armature": 0.0001,
+      "inertia": null,
+      "drop": 0.0,
       "ctrlrange": [
        -120.0,
        120.0
@@ -20720,7 +20787,9 @@
        "attach_radius": 1.0,
        "crank_throw": null,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       },
       {
        "station": 4,
@@ -20728,7 +20797,9 @@
        "attach_radius": 1.0,
        "crank_throw": 0.025,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       }
      ],
      "tendon_rest_length": 0.054532,
@@ -20743,11 +20814,13 @@
      "mount_arm": 0.055,
      "attach_drop": 0.035,
      "mesh_file": "wing.stl",
+     "mass": 0.00012,
      "pitch": {
       "upstroke_stiffness": 0.05,
       "downstroke_stiffness": 0.05,
       "damping": 1e-05,
       "initial_rad": 0.0,
+      "rest_rad": 0.0,
       "range_rad": [
        -0.7,
        0.7
@@ -20757,7 +20830,10 @@
       "downstroke_pitch_rad": 0.08726646259971647
      },
      "aero": {
-      "blades": 4
+      "blades": 4,
+      "rotation": "hinge",
+      "induced": 0.0,
+      "body_cda": 0.0
      },
      "bones": null
     }
@@ -27538,7 +27614,13 @@
      "payload_drop": 0.0,
      "payload_lx": 0.02,
      "payload_ly": 0.03,
-     "payload_lz": 0.05
+     "payload_lz": 0.05,
+     "board_mass": 0.0,
+     "board_x": 0.0,
+     "board_drop": 0.0,
+     "board_lx": 0.026,
+     "board_ly": 0.026,
+     "board_lz": 0.005
     },
     "tendons": {
      "defaults": {
@@ -27769,7 +27851,9 @@
        "color": null
       }
      },
-     "pull_only": false
+     "pull_only": false,
+     "limited": true,
+     "slack_damping": true
     },
     "motors": {
      "disk": {
@@ -27779,6 +27863,8 @@
       "kv": 1.0,
       "damping": 0.001,
       "armature": 0.0001,
+      "inertia": null,
+      "drop": 0.0,
       "ctrlrange": [
        -120.0,
        120.0
@@ -27803,7 +27889,9 @@
        "attach_radius": 1.0,
        "crank_throw": null,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       },
       {
        "station": 4,
@@ -27811,7 +27899,9 @@
        "attach_radius": 1.0,
        "crank_throw": 0.025,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       }
      ],
      "tendon_rest_length": 0.054,
@@ -27826,11 +27916,13 @@
      "mount_arm": 0.055,
      "attach_drop": 0.035,
      "mesh_file": "wing.stl",
+     "mass": 0.00012,
      "pitch": {
       "upstroke_stiffness": 0.05,
       "downstroke_stiffness": 0.05,
       "damping": 1e-05,
       "initial_rad": 0.0,
+      "rest_rad": 0.0,
       "range_rad": [
        -0.7,
        0.7
@@ -27840,7 +27932,10 @@
       "downstroke_pitch_rad": 0.08726646259971647
      },
      "aero": {
-      "blades": 4
+      "blades": 4,
+      "rotation": "hinge",
+      "induced": 0.0,
+      "body_cda": 0.0
      },
      "bones": null
     }
@@ -34625,7 +34720,13 @@
      "payload_drop": 0.0,
      "payload_lx": 0.02,
      "payload_ly": 0.03,
-     "payload_lz": 0.05
+     "payload_lz": 0.05,
+     "board_mass": 0.0,
+     "board_x": 0.0,
+     "board_drop": 0.0,
+     "board_lx": 0.026,
+     "board_ly": 0.026,
+     "board_lz": 0.005
     },
     "tendons": {
      "defaults": {
@@ -34711,7 +34812,9 @@
      ],
      "edge_overrides": {},
      "individual_overrides": {},
-     "pull_only": false
+     "pull_only": false,
+     "limited": true,
+     "slack_damping": true
     },
     "motors": {
      "disk": {
@@ -34721,6 +34824,8 @@
       "kv": 1.0,
       "damping": 0.001,
       "armature": 0.0001,
+      "inertia": null,
+      "drop": 0.0,
       "ctrlrange": [
        -120.0,
        120.0
@@ -34745,7 +34850,9 @@
        "attach_radius": 1.0,
        "crank_throw": null,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       },
       {
        "station": 4,
@@ -34753,7 +34860,9 @@
        "attach_radius": 1.0,
        "crank_throw": 0.026,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       }
      ],
      "tendon_rest_length": 0.053,
@@ -34768,11 +34877,13 @@
      "mount_arm": 0.055,
      "attach_drop": 0.035,
      "mesh_file": "wing.stl",
+     "mass": 0.00012,
      "pitch": {
       "upstroke_stiffness": 0.05,
       "downstroke_stiffness": 0.05,
       "damping": 1e-05,
       "initial_rad": 0.0,
+      "rest_rad": 0.0,
       "range_rad": [
        -0.7,
        0.7
@@ -34782,7 +34893,10 @@
       "downstroke_pitch_rad": 0.08726646259971647
      },
      "aero": {
-      "blades": 4
+      "blades": 4,
+      "rotation": "hinge",
+      "induced": 0.0,
+      "body_cda": 0.0
      },
      "bones": null
     }
@@ -41567,7 +41681,13 @@
      "payload_drop": 0.0,
      "payload_lx": 0.02,
      "payload_ly": 0.03,
-     "payload_lz": 0.05
+     "payload_lz": 0.05,
+     "board_mass": 0.0,
+     "board_x": 0.0,
+     "board_drop": 0.0,
+     "board_lx": 0.026,
+     "board_ly": 0.026,
+     "board_lz": 0.005
     },
     "tendons": {
      "defaults": {
@@ -41798,7 +41918,9 @@
        "color": null
       }
      },
-     "pull_only": false
+     "pull_only": false,
+     "limited": true,
+     "slack_damping": true
     },
     "motors": {
      "disk": {
@@ -41808,6 +41930,8 @@
       "kv": 1.0,
       "damping": 0.001,
       "armature": 0.0001,
+      "inertia": null,
+      "drop": 0.0,
       "ctrlrange": [
        -120.0,
        120.0
@@ -41832,7 +41956,9 @@
        "attach_radius": 1.0,
        "crank_throw": null,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       },
       {
        "station": 4,
@@ -41840,7 +41966,9 @@
        "attach_radius": 1.0,
        "crank_throw": 0.025,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       }
      ],
      "tendon_rest_length": 0.054,
@@ -41855,11 +41983,13 @@
      "mount_arm": 0.055,
      "attach_drop": 0.035,
      "mesh_file": "wing.stl",
+     "mass": 0.00012,
      "pitch": {
       "upstroke_stiffness": 0.05,
       "downstroke_stiffness": 0.05,
       "damping": 1e-05,
       "initial_rad": 0.0,
+      "rest_rad": 0.0,
       "range_rad": [
        -0.7,
        0.7
@@ -41869,7 +41999,10 @@
       "downstroke_pitch_rad": 0.08726646259971647
      },
      "aero": {
-      "blades": 4
+      "blades": 4,
+      "rotation": "hinge",
+      "induced": 0.0,
+      "body_cda": 0.0
      },
      "bones": null
     }
@@ -48654,7 +48787,13 @@
      "payload_drop": 0.0,
      "payload_lx": 0.02,
      "payload_ly": 0.03,
-     "payload_lz": 0.05
+     "payload_lz": 0.05,
+     "board_mass": 0.0,
+     "board_x": 0.0,
+     "board_drop": 0.0,
+     "board_lx": 0.026,
+     "board_ly": 0.026,
+     "board_lz": 0.005
     },
     "tendons": {
      "defaults": {
@@ -48885,7 +49024,9 @@
        "color": null
       }
      },
-     "pull_only": false
+     "pull_only": false,
+     "limited": true,
+     "slack_damping": true
     },
     "motors": {
      "disk": {
@@ -48895,6 +49036,8 @@
       "kv": 1.0,
       "damping": 0.001,
       "armature": 0.0001,
+      "inertia": null,
+      "drop": 0.0,
       "ctrlrange": [
        -120.0,
        120.0
@@ -48919,7 +49062,9 @@
        "attach_radius": 1.0,
        "crank_throw": null,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       },
       {
        "station": 4,
@@ -48927,7 +49072,9 @@
        "attach_radius": 1.0,
        "crank_throw": 0.025,
        "foot_outset": null,
-       "tendon_rest_length": null
+       "tendon_rest_length": null,
+       "disk_dx": 0.0,
+       "disk_dy": 0.0
       }
      ],
      "tendon_rest_length": 0.0541971,
@@ -48942,11 +49089,13 @@
      "mount_arm": 0.055,
      "attach_drop": 0.035,
      "mesh_file": "wing.stl",
+     "mass": 0.00012,
      "pitch": {
       "upstroke_stiffness": 0.05,
       "downstroke_stiffness": 0.05,
       "damping": 1e-05,
       "initial_rad": 0.0,
+      "rest_rad": 0.0,
       "range_rad": [
        -0.7,
        0.7
@@ -48956,7 +49105,10 @@
       "downstroke_pitch_rad": 0.08726646259971647
      },
      "aero": {
-      "blades": 4
+      "blades": 4,
+      "rotation": "hinge",
+      "induced": 0.0,
+      "body_cda": 0.0
      },
      "bones": null
     }

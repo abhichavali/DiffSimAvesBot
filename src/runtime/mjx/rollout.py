@@ -88,16 +88,20 @@ def match_dtypes(tree, ref_tree):
     )
 
 
-def physics_step(mx, dx, ctrl, pitch_cfg: WingPitchConfig, aero_qfrc: Callable):
+def physics_step(mx, dx, ctrl, pitch_cfg: WingPitchConfig, aero_qfrc: Callable, strings: bool = False):
     """One step in the CPU runtime's force order; returns ``(data, aux)``.
 
     ``aero_qfrc(data) -> (qfrc, aux)`` supplies the aero generalized force (and
     whatever the caller wants back, e.g. the updated aero state); it sees the data
-    after ctrl and pitch torque are set.
+    after ctrl and pitch torque are set. ``strings``: the design's ``slack_damping = false`` (runtime.sim.tendon_push).
     """
     dx = dx.replace(ctrl=ctrl, qfrc_applied=jnp.zeros_like(dx.qfrc_applied))
     dx = wing_pitch.apply(dx, pitch_cfg)
     qfrc, aux = aero_qfrc(dx)
+    if strings:
+        stretch = dx.ten_length - mx.tendon_lengthspring[:, 1]
+        force = mx.tendon_stiffness * jnp.maximum(stretch, 0) + mx.tendon_damping * dx._impl.ten_velocity
+        qfrc = qfrc + dx._impl.ten_J.T @ jnp.where(stretch > 0, jnp.minimum(force, 0), force)
     dx = dx.replace(qfrc_applied=dx.qfrc_applied + qfrc)
     return mjx.step(mx, dx), aux
 
@@ -122,7 +126,7 @@ def simulate(model: mujoco.MjModel, data: mujoco.MjData, morph, control, n_steps
                 qfrc, _, new_state, _, _ = aero_runtime.aero_wrench(mx, d, aero_cfg, aero_state)
                 return qfrc, new_state
 
-            dx, aero_state = physics_step(mx, dx, ctrl, pitch_cfg, aero_qfrc)
+            dx, aero_state = physics_step(mx, dx, ctrl, pitch_cfg, aero_qfrc, not morph.tendons.slack_damping)
             carry = match_dtypes((dx, aero_state), carry0)
             return carry, carry[0].qpos
 

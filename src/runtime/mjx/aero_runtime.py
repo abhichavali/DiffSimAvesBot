@@ -50,6 +50,11 @@ class AeroConfig(NamedTuple):
     dt: float  # finite-difference window (timestep * substep)
     params: AeroParams
     sides: tuple[str, ...]  # static — per-wing mirror sign selector
+    chord34: bool = False  # static — WingAero.rotation
+    airframe: int = -1  # static — the free airframe's body (-1: bench rig, no body drag or downwash)
+    cda: float = 0.0
+    v_hover: float = 0.0
+    induced: float = 0.0
 
 
 class AeroState(NamedTuple):
@@ -95,6 +100,11 @@ def build_aero_config(model: mujoco.MjModel, morph, *, substep: int = 1) -> Aero
         dt=float(model.opt.timestep) * float(substep),
         params=AeroParams(),
         sides=sides,
+        chord34=morph.wing.aero.rotation == "chord34",
+        airframe=(af := mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "airframe")),
+        cda=morph.wing.aero.body_cda if af >= 0 else 0.0,
+        v_hover=cpu_aero.hover_downwash(model, geom) if af >= 0 and morph.wing.aero.induced else 0.0,
+        induced=morph.wing.aero.induced if af >= 0 else 0.0,
     )
 
 
@@ -107,7 +117,7 @@ def init_aero_state(cfg: AeroConfig) -> AeroState:
     )
 
 
-def _wing_qfrc(m, d, cfg: AeroConfig, wing_idx: int, side: str, state: AeroState):
+def _wing_qfrc(m, d, cfg: AeroConfig, wing_idx: int, side: str, state: AeroState, w_air=0.0):
     """qfrc contribution for one wing + its (omega_local, vel_local) for the carry."""
     sid = cfg.root_site_id[wing_idx]
     bid = cfg.wing_body_id[wing_idx]
@@ -117,6 +127,8 @@ def _wing_qfrc(m, d, cfg: AeroConfig, wing_idx: int, side: str, state: AeroState
     jacp, jacr = mjx.jac(m, d, point, bid)
     omega_global = jacr.T @ d.qvel
     vel_global = jacp.T @ d.qvel
+    if cfg.v_hover:
+        vel_global = vel_global.at[2].add(w_air)  # relative to air that sinks at w_air
     omega_local = rot.T @ omega_global
     vel_local = rot.T @ vel_global
 
@@ -148,6 +160,7 @@ def _wing_qfrc(m, d, cfg: AeroConfig, wing_idx: int, side: str, state: AeroState
         num_blade=cfg.num_blade,
         rho=cfg.rho,
         dt=cfg.dt,
+        chord34=cfg.chord34,
     )
 
     # Rotate strip wrenches root-frame -> world: row i is rot @ f_i  ==  f @ rot.T.
@@ -179,13 +192,20 @@ def aero_wrench(m, d, cfg: AeroConfig, state: AeroState):
     d = mjx.com_pos(m, mjx.kinematics(m, d))
     qfrc = jnp.zeros_like(d.qvel)
     net_force_world = jnp.zeros(3)
+    w_air = 0.0
+    if cfg.cda or cfg.v_hover:
+        jp, _ = mjx.jac(m, d, d.subtree_com[cfg.airframe], cfg.airframe)
+        v = jp.T @ d.qvel
+        speed2 = v @ v
+        w_air = cfg.induced * cpu_aero.downwash(cfg.v_hover, speed2) if cfg.v_hover else 0.0
+        qfrc = qfrc - jp @ (0.5 * cfg.rho * cfg.cda * jnp.sqrt(speed2 + 1e-12) * v)
     omegas: list[jax.Array] = []
     vels: list[jax.Array] = []
     alphas: list[jax.Array] = []
     speeds: list[jax.Array] = []
     for wing_idx, side in enumerate(cfg.sides):
         q, fworld, omega_local, vel_local, alpha, speed = _wing_qfrc(
-            m, d, cfg, wing_idx, side, state)
+            m, d, cfg, wing_idx, side, state, w_air)
         qfrc = qfrc + q
         net_force_world = net_force_world + fworld
         omegas.append(omega_local)

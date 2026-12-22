@@ -205,6 +205,7 @@ def _compile_disks(morph: Morphology, mobile_geom, mobile_pos, mobile_quat) -> D
             spec = dataclasses.replace(spec, crank_throw=foot.crank_throw)
         if foot.foot_outset is not None:
             spec = dataclasses.replace(spec, foot_outset=foot.foot_outset)
+        spec = dataclasses.replace(spec, disk_dx=spec.disk_dx + foot.disk_dx, disk_dy=spec.disk_dy + foot.disk_dy)
         sibling = 4 if foot.station == 1 else 1
         disks[f"L_t{foot.station}"] = CompiledDisk(
             pillar_pos=derive_disk_pillar_pos(foot_worlds[foot.station], foot_worlds[sibling], spec),

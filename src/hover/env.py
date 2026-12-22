@@ -61,6 +61,8 @@ class Env(NamedTuple):
 
 def make(bird: L.Bird, rel: L.Released, theta, K, *, aero_substep=4, solver_iterations=1) -> Env:
     """Device-side env from a CPU-released state. ``solver_iterations=1`` lets reverse mode trace mjx.step."""
+    if not bird.morph.tendons.slack_damping:
+        raise ValueError("hover.env has no string tendons (slack_damping = false): use hover.mjx_flight")
     m = bird.model
     m.opt.iterations = solver_iterations
     m.opt.gravity[:] = 0

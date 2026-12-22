@@ -66,7 +66,7 @@ def run(tg_path: Path, scene_path: Path, periods: float, warmup_periods: float) 
             return q, (q, l, s)
 
         d, (qfrc, lift, state) = rollout.physics_step(
-            mx, d, rollout.drive_ctrl(d.ctrl, d.time, drive), pitch, aero_qfrc)
+            mx, d, rollout.drive_ctrl(d.ctrl, d.time, drive), pitch, aero_qfrc, not morph.tendons.slack_damping)
         return (d, state, qfrc, lift, i + 1), jnp.where(record, lift, 0.0)
 
     def scan(carry):
