@@ -65,7 +65,8 @@ vectored control is eased, one whose input has the four phase offsets. Every oth
 python opt/mini/vec.py ladder D 0,0.5                       # trims -> D/vec_ladder.json
 python opt/mini/vec.py build D                              # finite differences, maneuver commands and LQR per speed -> D/vec_sched.npz
 python opt/mini/vec.py tune D --gens 15                     # its feedback weights on simulated flights, ~1 min a generation
-python opt/mini/vec.py random D --n 40                    # survivors of random routes with pushes: as modelled, wings 10% and payload 6% off; ~3 min
+python opt/mini/vec.py tune D --random 32 --gens 40 --out D/vec_sched_random.npz   # the same on random flights with weight errors, ~10 min a generation
+python opt/mini/vec.py random D --n 40                      # survivors of random routes with pushes: as modelled, wings 10% and payload 6% off; ~3 min
 python opt/mini/vec.py fly D --route "0.3,0,0:5 0,0,0:5"    # forward,left,up m/s : wingbeats held
 ```
 
@@ -74,6 +75,9 @@ processes. `ladder` prints `clear a/b/c mm`, the smallest gaps: a = wing to midp
 rigid parts of the left joint that move against each other (struts, crank disks, crank arms), from them to the payload's boxes, and
 from the left crank arms to the right cranks. Negative means overlap. c does not check tendons or the wing. The search also charges for a
 motor tendon through its own disk and for how deep tendons pass through each other.
+
+`tune --random N` adds N random flights to the six fixed ones: four legs from hover, three pushes of up to 3x, wings up to 15% and payload up to 7%
+off. Every generation draws new ones, so the result is the search's mean, written after every generation. `vec.py random` flies others, never seen in tuning.
 
 ## Shape search (`vec_search.py`)
 
@@ -119,6 +123,7 @@ controller was made for. `D/vec_sched.npz` needs its identification flights (`X`
 
 ```bash
 .venv/bin/python opt/mini/vec_gpu.py D --pop 64 --gens 60 --out D/vec_sched_robust.npz
+.venv/bin/python opt/mini/vec_gpu.py D --random 32 --pop 32 --gens 80 --beats 300 --out OUT/sched.npz    # vec.py tune --random; goes on after a stop
 .venv/bin/python opt/mini/vec_gpu.py D --pop 2 --gens 1 --beats 2        # does it run?
 .venv/bin/python opt/mini/vec_learn.py D --v 0 --check                   # the learned gain's gradient against flights (CPU, ~1 min)
 .venv/bin/python opt/mini/vec_learn.py D --v 0 --out OUT                 # learn the gain at one speed from zero (GPU)

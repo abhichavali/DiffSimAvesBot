@@ -6,6 +6,7 @@ C (HOVER_FAST is set here).
     python opt/mini/vec.py ladder <dir> 0,1,2,3 [--u0 g,pitch]                   # trims -> <dir>/vec_ladder.json
     python opt/mini/vec.py build  <dir> [--trials 0]                             # + finite differences (240: random flights) + LQR -> <dir>/vec_sched.npz
     python opt/mini/vec.py tune   <dir> [--gens 25]                              # its feedback weights, on flights (~40 s a generation)
+    python opt/mini/vec.py tune   <dir> --random 32 --out f.npz                  # ... and on random flights of birds with weight errors
     python opt/mini/vec.py fly    <dir> --route "2,0,0:60 0,0,0:40" [--accel 1.5] [--limit 0.15] [--pushes 1] [--log f.npz]
     python opt/mini/vec.py random <dir> [--n 40]                                 # survivors of random routes with pushes, with and without weight errors
 Route legs: forward,left,up velocity [m/s] : wingbeats held after the ramp. Speeds above the ladder's end are refused.
@@ -458,7 +459,7 @@ def tune_start(S):
 
 
 def _tune_flight(a):
-    d, S, z, (kw, weight, beats) = a; kw = dict(kw); kw["pushes"] = pushes(kw.pop("push", 0))
+    d, S, z, (kw, weight, beats) = a; kw = {"pushes": pushes(kw.get("push", 0)), **{k: x for k, x in kw.items() if k != "push"}}
     try:
         ok, g = fly(d, tuned(S, z), **kw)
     except (np.linalg.LinAlgError, ValueError):                              # no stabilizing LQR
@@ -470,35 +471,56 @@ def _tune_flight(a):
     return weight * (cost if ok else 14 + 2 * dv - 8 * min(1, len(g["t"]) / beats))
 
 
-def tune(d, S, gens, pop=14, seed=3):
-    """The weights that fly TUNE_FLIGHTS best (mean velocity error, tilt, path error, torque above 60 mN m), by CMA-ES."""
+def tune(d, S, gens, pop=14, seed=3, n=0, save=None):
+    """The weights that fly TUNE_FLIGHTS best (mean velocity error, tilt, path error, torque above 60 mN m), by CMA-ES. With ``n`` > 0 also n
+    random_flights, new ones every generation: a candidate's cost is then partly luck, so the search's mean is the result, and ``save`` gets it
+    after every generation."""
     from vec_search import CMAES
     es, best = CMAES(tune_start(S), TUNE_LOW, TUNE_HIGH, .35, pop, np.random.default_rng(seed)), (math.inf, None)
     with Pool(NP) as pool:
         for gen in range(gens):
-            Z = es.ask(); f = np.array(pool.map(_tune_flight, [(d, S, z, t) for z in Z for t in TUNE_FLIGHTS], chunksize=1)).reshape(pop, -1).sum(1)
+            flights = TUNE_FLIGHTS + random_flights(n, gen)
+            Z = es.ask(); f = np.array(pool.map(_tune_flight, [(d, S, z, t) for z in Z for t in flights], chunksize=1)).reshape(pop, -1).sum(1)
             es.tell(f + es.penalty); best = min(best, (f.min(), Z[f.argmin()]), key=lambda b: b[0])
-            print(f"generation {gen}: best {best[0]:.2f}, this one {f.min():.2f}, median {np.median(f):.2f}", flush=True)
-    return tuned(S, best[1])
+            print(f"generation {gen}: best {best[0]:.2f}, this one {f.min():.2f}, median {np.median(f):.2f}, step {es.sigma:.2f}", flush=True)
+            if n and save:
+                np.savez(save, **tuned(S, es.mean))
+    return tuned(S, es.mean if n else best[1])
 
 
 BIRDS = {"as modelled": lambda s: [], "wings 10% off": lambda s: [("L_wing", 1 + .1 * s), ("R_wing", 1 + .1 * s)], "payload 6% off": lambda s: [("payload", 1 + .06 * s)]}
 
 
-def _random_flight(a):
-    """Flight i on a random route (4 legs) with three random pushes; the same for every design. Survived?"""
-    d, S, kind, i = a; r = np.random.default_rng([2024, i]); v0 = r.uniform(0, 5)
+def random_route(r):
+    """vec.fly's route (4 legs, from hover) and pushes (three, up to 3x verify_hover's), drawn from the generator r."""
+    v0 = r.uniform(0, 5)
     route = [((np.clip(v0 + r.uniform(-1.5, 1.5), 0, 5), r.uniform(-.5, .5), r.uniform(-.4, .4)), 30)]
     route += [((r.uniform(0, 5), r.uniform(-.5, .5), r.uniform(-.4, .4)), 35) for _ in range(3)]
     at, kicks = np.sort(r.choice(np.arange(5, 130), 3, replace=False)), r.permutation(np.array(list(pushes(1).values())))
     hit = {int(b): r.uniform(0, 3) * x * r.choice([-1, 1]) for b, x in zip(at, kicks)}
-    return fly(d, S, route, pushes=hit, mass=BIRDS[kind](r.choice([-1, 1])))[0]
+    return dict(route=route, pushes=hit)
+
+
+def random_flights(n, seed):
+    """n entries for TUNE_FLIGHTS: random routes and pushes on birds whose wings (+-15%) and payload (+-7%) are off. Never _random_flight's."""
+    out = []
+    for i in range(n):
+        r = np.random.default_rng([7, seed, i]); wing, load = r.uniform(.85, 1.15), r.uniform(.93, 1.07); kw = random_route(r)
+        v = np.array([(0, 0, 0), *(leg for leg, _ in kw["route"])]); beats = sum(k + 1 for _, k in kw["route"]) + np.linalg.norm(np.diff(v, axis=0), axis=1).sum() / .054
+        out.append((dict(kw, mass=[("L_wing", wing), ("R_wing", wing), ("payload", load)]), 1., int(beats)))      # 0.054 m/s: a wingbeat at 1.5 m/s^2
+    return out
+
+
+def _random_flight(a):
+    """Held-out flight i, the same for every design. Survived?"""
+    d, S, kind, i = a; r = np.random.default_rng([2024, i]); kw = random_route(r)
+    return fly(d, S, **kw, mass=BIRDS[kind](r.choice([-1, 1])))[0]
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=("ladder", "build", "tune", "fly", "random")); ap.add_argument("dir", type=Path); ap.add_argument("speeds", nargs="?", default="0")
-    ap.add_argument("--u0", default="0,0"); ap.add_argument("--trials", type=int, default=0); ap.add_argument("--gens", type=int, default=25); ap.add_argument("--n", type=int, default=40, help="random: flights per kind of bird"); ap.add_argument("--route", default="0,0,0:120")
+    ap.add_argument("--u0", default="0,0"); ap.add_argument("--trials", type=int, default=0); ap.add_argument("--gens", type=int, default=25); ap.add_argument("--n", type=int, default=40, help="random: flights per kind of bird"); ap.add_argument("--random", type=int, default=0, help="tune: also fly this many random flights of birds with weight errors, new ones every generation"); ap.add_argument("--out", type=Path, help="tune: write here, not over D/vec_sched.npz"); ap.add_argument("--route", default="0,0,0:120")
     ap.add_argument("--accel", type=float, default=1.5); ap.add_argument("--limit", type=float, default=0.15); ap.add_argument("--pushes", type=float, default=0.0)
     ap.add_argument("--log", type=Path); ap.add_argument("--v0", type=float, default=0.0, help="release at this forward speed")
     a = ap.parse_args()
@@ -510,7 +532,8 @@ if __name__ == "__main__":
         rows = [e for e in json.loads((a.dir / "vec_ladder.json").read_text()) if e["ok"]]
         np.savez(a.dir / "vec_sched.npz", dt_ms=DT, **build(a.dir, rows, a.trials))
     elif a.cmd == "tune":
-        np.savez(a.dir / "vec_sched.npz", **tune(a.dir, dict(np.load(a.dir / "vec_sched.npz")), a.gens))
+        out = a.out or a.dir / "vec_sched.npz"
+        np.savez(out, **tune(a.dir, dict(np.load(a.dir / "vec_sched.npz")), a.gens, n=a.random, save=out))
     elif a.cmd == "random":
         S = dict(np.load(a.dir / "vec_sched.npz"))
         with Pool(NP) as pool:

@@ -123,3 +123,15 @@ def test_a_board_without_a_battery_is_refused(tmp_path):
     assert len(lines) < len(text.splitlines()); (tmp_path / "shoulder.tg").write_text("\n".join(lines)); (tmp_path / "control.tg").write_text((MINI4 / "control.tg").read_text())
     with pytest.raises(ValueError, match="board_mass needs"):
         load_morphology(tmp_path / "shoulder.tg")
+
+
+def test_the_tuner_never_sees_a_held_out_flight(monkeypatch):
+    """vec.random_flights: the same for a seed, new for the next, other routes than vec._random_flight's, inside the schedule, with weight errors."""
+    monkeypatch.syspath_prepend(str(DESIGN.parents[2] / "opt/mini"))
+    import vec
+    route = lambda e: np.array([v for v, _ in e["route"]])
+    a, b, c = vec.random_flights(20, 0), vec.random_flights(20, 0), vec.random_flights(20, 1)
+    held = [route(vec.random_route(np.random.default_rng([2024, i]))) for i in range(40)]
+    assert all(np.array_equal(route(x[0]), route(y[0])) for x, y in zip(a, b))
+    assert not any(np.array_equal(route(x[0]), h) for x in a + c for h in held + [route(y[0]) for y in (c if x in a else a)])
+    assert all(0 <= route(x[0])[:, 0].min() and route(x[0])[:, 0].max() <= 5 and dict(x[0]["mass"])["payload"] != 1 for x in a)
