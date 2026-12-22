@@ -172,7 +172,7 @@ def main():
     ref_val = tr.validate(K_ref, "lqr_ref")
     print(f"validation ({a.val_n} flights x {a.val_beats} wb, compile {time.time() - t:.0f} s): ref LQR {ref_val}", flush=True)
     with open(a.out / "val.jsonl", "a") as fh:
-        fh.write(json.dumps({"it": -1, **ref_val, **tr.validate(g, "init")}) + "\n")
+        fh.writelines(json.dumps({"it": -1, **v}) + "\n" for v in (ref_val, tr.validate(g, "init")))
 
     if a.check:          # AD vs central differences along a random direction, H = first schedule horizon
         H = int(a.schedule[0].split(":")[0])
