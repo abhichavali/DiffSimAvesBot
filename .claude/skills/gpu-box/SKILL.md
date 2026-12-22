@@ -27,6 +27,9 @@ yes | vastai destroy instance <ID>                             # ask the user fi
 - Renting needs the user's go-ahead (Claude Code's auto mode blocks `vastai create`); destroy boxes when done.
 - The local `vastai` API key can be stale (404). The box has a working one in its
   environment: run `vastai` there with `--api-key $CONTAINER_API_KEY`.
+- **Time the job on the CPU cores first.** Long flights in sequence (`opt/mini/vec.py tune`) run faster on 48 cores than on an RTX 5090.
+  For such a job rent cores: `vastai search offers 'cpu_cores_effective>=32 reliability>0.98 rentable=true' -o dph+` finds 32 EPYC cores for ~$0.13/h.
+- An offer can be stale: the box then stays in `loading` with `intended_status: stopped`. Destroy it and take the next one.
 - Iterate on a cheap box (~$0.10-0.30/h); rent the big one only for the confirmed run.
 
 ## Sync the repo (private: never `git clone` on the box)

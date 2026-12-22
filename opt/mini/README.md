@@ -77,7 +77,7 @@ from the left crank arms to the right cranks. Negative means overlap. c does not
 motor tendon through its own disk and for how deep tendons pass through each other.
 
 `tune --random N` adds N random flights to the six fixed ones: four legs from hover, three pushes of up to 3x, wings up to 15% and payload up to 7%
-off. Every generation draws new ones, so the result is the search's mean, written after every generation. `vec.py random` flies others, never seen in tuning.
+off. Every generation draws new ones, so the result is the search's mean, written after every generation. `vec.py random` flies others, never seen in tuning. The same command goes on after a stop.
 A generation of 32 candidates (1,216 flights) takes 3.5 min on 44 cores of an EPYC 9B14, about 20 min on a laptop.
 
 ## Shape search (`vec_search.py`)
