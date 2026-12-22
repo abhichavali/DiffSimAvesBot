@@ -116,7 +116,7 @@ def export(a):
     a.dir.mkdir(parents=True, exist_ok=True)
     z = np.load(a.sched); np.savez(a.dir / "cruise_schedule.npz", **{k: z[k] for k in z.files})
     lines = [ln for ln in a.control.read_text().splitlines() if not ln.split("#", 1)[0].strip().startswith("closed_loop")]
-    head = (f"# CRUISE: {a.control.name} + a speed-scheduled LQR from hover to {float(z['v'][-1]):g} m/s "
+    head = (f"# CRUISE: {a.control.name} + a speed-scheduled LQR from hover to {float(z['v'][z['axis'] == 0].max()):g} m/s "
             f"(opt/cruise/schedule.py; dt {float(z['dt_ms']):g} ms). Flown by hover.cruise / src/view_free_hover.py.")
     (a.dir / "cruise.tg").write_text("\n".join([head] + lines + ["cruise_schedule = cruise_schedule.npz"]) + "\n")
     print(f"wrote {a.dir / 'cruise.tg'} and cruise_schedule.npz ({len(z['v'])} speeds)")

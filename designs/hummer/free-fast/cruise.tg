@@ -1,4 +1,4 @@
-# CRUISE: control.tg + a speed-scheduled LQR from hover to 2 m/s (opt/cruise/schedule.py; dt 0.065 ms). Flown by hover.cruise / src/view_free_hover.py.
+# CRUISE: control.tg + a speed-scheduled LQR from hover to 5 m/s (opt/cruise/schedule.py; dt 0.065 ms). Flown by hover.cruise / src/view_free_hover.py.
 # FREE-FAST flight policy (src/hover), derived on CPU 2026-11-01: hover.trim from the pk4 #2 device trim (cradle_hz kept
 # at free-lowtorque's 0.988), hover.lqr --rigid-rotation, opt/distill_hover.py. Cruise trims: opt/cruise/ (finding 2026-11-01-free-fast-5mps).
 bird = hummer
