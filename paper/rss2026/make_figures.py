@@ -4,10 +4,9 @@
     PYTHONPATH=src uv run python paper/rss2026/make_data.py       # once: simulate bench.npz / flight.npz
     PYTHONPATH=src uv run python paper/rss2026/make_figures.py [model] [wingbeat] [results]
 
-``results`` also reads run artifacts that are not committed: opt/runs_cf/r1/archive.jsonl (co-design),
-opt/runs_harm/{zero,tune}/val.jsonl (gain learning) and opt/runs_cf/sched/fly5.npy (hover -> 5 m/s -> hover).
+``results`` also reads search.npz (every candidate of the opt/mini/vec_search.py runs that led to free-mini4) and learning.npz
+(validation of the opt/mini/vec_learn.py runs from zero), packed from run logs that are not committed.
 """
-import json
 import math
 import os
 import re
@@ -24,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src")]
 FIGS = Path(__file__).resolve().parent / "figs"
 DATA = FIGS / "data"
-DESIGN = ROOT / os.environ.get("DESIGN", "designs/hummer/free-mini2")   # DESIGN=designs/hummer/free-fast: the 0.70 m bird
+DESIGN = ROOT / os.environ.get("DESIGN", "designs/hummer/free-mini4")
 
 BLUE, ORANGE, GREEN, RED, PURPLE, SKY, GREY = "#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#555555"
 plt.rcParams.update({"font.family": "serif", "font.serif": ["Times New Roman", "Times", "DejaVu Serif"],
@@ -67,9 +66,9 @@ def model():
     kj = float(re.search(r"^\s*scale\s*=\s*([0-9.]+)", tg.read_text(), re.M).group(1)) / 0.4
     k = math.sqrt(float(np.linalg.norm(rest[0] - rest[1])) / 0.7061 * kj)
     small = kj < 1                 # the small bird: a larger skin set lower and forward, so the wings sit at its shoulders
-    k *= 1.45 if small else 1.0
+    k *= 1.15 if small else 1.0
     torso = (hinge[0] + hinge[1]) / 2 + k * (np.array(flying.TORSO_POS) - np.array([0.0472, 0.0, 0.2618]))
-    torso = torso + (np.array([0.012, 0.0, -0.03]) if small else 0.0)
+    torso = torso + (np.array([0.008, 0.0, -0.013]) if small else 0.0)
     root = flying.ET.fromstring(flying.add_visual_bird(flying.shrink_pillar_visual(
         flying.to_airframe(compile_file(tg)), stub=0.022 * kj), body_scale=k, torso_pos=tuple(torso)))
     world = root.find("worldbody")
@@ -133,7 +132,7 @@ def model():
     axis = lambda n, k: d.xmat[m.body(n).id].reshape(3, 3)[:, k]
     com = d.subtree_com[0]
     fig, (a0, a1) = plt.subplots(1, 2, figsize=(COL, 1.45), gridspec_kw={"width_ratios": [1, 0.92]})
-    rgb, px = shot(com, 0.95 * np.linalg.norm(tips[0] - tips[1]) / 0.70, 152, -20, 0.30)
+    rgb, px = shot(com, 0.95 * np.linalg.norm(tips[0] - tips[1]) / 0.70, 152, -15, 0.30)
     crop(a0, rgb)
     (x0, y0), (x1, y1) = px(tips[0]), px(tips[1])
     lift = 190 if kj == 1 else 330                       # the small bird: its head is taller relative to the span
@@ -151,7 +150,7 @@ def model():
         if m.tendon(t).name.startswith("R_"):
             m.tendon_rgba[t, 3] = 0
     for g in range(m.ngeom):
-        if m.geom(g).name == "payload_box":                         # the battery box would hide the shoulder
+        if m.geom(g).name.startswith("payload_box"):                # the battery and board would hide the shoulder
             m.geom_rgba[g, 3] = 0
     rgb, px = shot((body("L_part_1") + body("L_t4_disk")) / 2, 0.27 * kj * 0.85, 236, -16, 0.14)
     a1.imshow(rgb)
@@ -170,8 +169,8 @@ def model():
         for (text, pt), y in zip(sorted(col, key=lambda c: px(c[1])[1]), ys):
             a1.annotate(text, px(pt), (x, y), fontsize=6.2, ha="center", va="center", linespacing=0.9,
                         arrowprops=dict(arrowstyle="-", lw=0.4, color="k", shrinkA=1, shrinkB=0))
-    a1.text(x1 + 430, y1 + 60, "wing", fontsize=6.2, ha="center", va="center", color="w")
-    tag(a1, "b", 0.08, 0.9)
+    a1.text(*np.add(px(body("L_wing") + axis("L_wing", 2) * 0.045 * kj), (330, 190)), "wing", fontsize=6.2, ha="center", va="top", color="w")
+    tag(a1, "b", 0.02, 0.9)
     fig.subplots_adjust(left=0, right=1, bottom=0, top=1, wspace=0.02)
     fig.savefig(FIGS / "fig_model.pdf")
     fig.savefig(FIGS / "fig_model.png", dpi=200)
@@ -194,7 +193,7 @@ def wingbeat():
     ax[1].axhline(z["weight"] * 1e3, color="k", lw=0.5, ls="--")
     ax[1].text(0.02, 0.9, f"weight {z['weight'] * 1e3:.0f} mN (dashed), mean lift {z['lift'].mean() * 1e3:.0f} mN",
                transform=ax[1].transAxes, ha="left", va="top", fontsize=6.2)
-    ax[1].set_ylabel("lift (mN)")
+    ax[1].set_ylabel("lift (mN)"); ax[1].set_ylim(top=1.45e3 * z["lift"].max())
     for i, (name, c, ls) in enumerate((("left 1", BLUE, "-"), ("left 2", ORANGE, "-"), ("right 1", SKY, "--"), ("right 2", RED, "--"))):
         ax[2].plot(x, np.abs(z["torque"][:, i]) * 1e3, color=c, ls=ls, lw=0.8, label=name)
     ax[2].set_ylabel("crank torque (mNm)")
@@ -210,100 +209,52 @@ def wingbeat():
     fig.savefig(FIGS / "fig_wingbeat.png", dpi=200)
 
 
-# -------------------------------------------------------------------- Fig. 3: co-design, gain learning and flight
+# ------------------------------------------------------------------- Fig. 3: shape search, gain learning and flight
 def results():
-    fig, ax = plt.subplots(1, 4, figsize=(FULL, 1.75), gridspec_kw={"width_ratios": [1, 1, 1, 1]})
+    fig, ax = plt.subplots(1, 4, figsize=(FULL, 1.75))
 
-    # (a) the joint morphology + flight co-design run r1: every evaluated candidate
-    cm = DATA / "codesign_mini.jsonl"                   # the target-scale run (opt/runs_mini cf6), else the 0.70 m run r1
-    rows = [json.loads(line) for line in (cm if cm.exists() else ROOT / "opt/runs_cf/r1/archive.jsonl").open()]
-    rows = [r for r in rows if r["ok"] and math.isfinite(r["hover_W_per_N"])]
-    gen = np.array([r["gen"] for r in rows]); wn = np.array([r["hover_W_per_N"] for r in rows])
-    vm = np.array([r["v_max"] for r in rows])
-    sc = ax[0].scatter(gen + np.random.default_rng(0).uniform(-0.3, 0.3, len(gen)), wn, c=vm, s=7 if cm.exists() else 3, cmap="viridis",
-                       vmin=0, vmax=2.5 if cm.exists() else 1.4, linewidths=0, rasterized=True)
-    base = next(r for r in rows if r["id"] == 0)
-    ax[0].axhline(base["hover_W_per_N"], color="k", lw=0.5, ls="--")
-    ax[0].text(*((-0.35, base["hover_W_per_N"] - 1.5) if cm.exists() else (44, base["hover_W_per_N"] - 1)), "baseline",
-               ha="left" if cm.exists() else "right", va="top", fontsize=6.2)
-    cax = ax[0].inset_axes([0.4, 0.87, 0.56, 0.04])
-    cb = fig.colorbar(sc, cax=cax, orientation="horizontal", ticks=[0, 1.25, 2.5] if cm.exists() else [0, 0.7, 1.4])
-    cax.set_title("top trim speed (m/s)", fontsize=6.2, pad=2)
-    cb.outline.set_linewidth(0.4); cax.tick_params(width=0.4, length=1.5, labelsize=6, pad=1)
+    # (a) the shape search: every candidate that trims in hover, at 2.5 and at 5 m/s
+    z = np.load(DATA / "search.npz"); ok = z["ok"]; g, wn = z["gen"][ok], (z["P0"] / z["W"])[ok]
+    sc = ax[0].scatter(g, wn, c=z["peak5"][ok] * 1.0, s=1.2, cmap="viridis_r", vmin=40, vmax=80, linewidths=0, rasterized=True)
+    first = np.flatnonzero(np.diff(z["stage"], prepend=-1))
+    for i in (1, 3):                                    # tendons become strings; tipping over by itself is charged
+        ax[0].axvline(z["gen"][first[i]], color="k", lw=0.4, ls=":")
+    ax[0].set_ylim(18, 48); ax[0].set_xlim(0, z["gen"].max() + 1)
+    cax = ax[0].inset_axes([0.3, 0.87, 0.5, 0.04]); cb = fig.colorbar(sc, cax=cax, orientation="horizontal", ticks=[40, 60, 80])
+    cax.set_title("peak torque, 5 m/s (mNm)", fontsize=6.2, pad=2); cb.outline.set_linewidth(0.4); cax.tick_params(width=0.4, length=1.5, labelsize=6, pad=1)
     ax[0].set_xlabel("generation"); ax[0].set_ylabel("hover power / weight (W/N)")
-    ax[0].set_ylim(*((40, 135) if cm.exists() else (30, 92)))
-    if cm.exists():
-        ax[0].set_xticks(range(int(gen.max()) + 1))
 
-    # (b) the hover gain learned through the differentiable flight
-    mini = (DATA / "gain_mini2_zero_val.jsonl").exists()      # the target-scale run (zero, then a polish stage), else free-fast's
-    files = ({"zero": DATA / "gain_mini2_zero_val.jsonl", "tune": DATA / "gain_mini2_polish_val.jsonl"} if mini else
-             {k: ROOT / f"opt/runs_harm/{k}/val.jsonl" for k in ("zero", "tune")})
-    val = {k: [json.loads(line) for line in f.open()] for k, f in files.items()}
-    it = lambda v: [max(r["it"], 0) for r in v]
-    cost = lambda v: [r["cost_mean"] for r in v]
-    lqr = val["tune"][0]["cost_mean"]
-    if mini:                                            # the polish continues the zero run from its step 90
-        val["zero"] = [r for r in val["zero"] if r.get("tag") != "lqr_ref"]
-        val["tune"] = [dict(r, it=90 + r["it"]) for r in val["tune"] if r.get("tag") != "lqr_ref"]
-    ax[1].semilogy(it(val["zero"]), cost(val["zero"]), "o-", color=BLUE, ms=2, label="from zero gain")
-    ax[1].semilogy(it(val["tune"]), cost(val["tune"]), "s-", color=RED, ms=2, label="step / 5, 16 flights" if mini else "from the LQR")
-    ax[1].axhline(lqr, color="k", lw=0.5, ls="--")
-    ax[1].text(4 if mini else 190, lqr * (0.85 if mini else 1.15), f"LQR {lqr:.0f}" if mini else f"LQR {lqr:.2f}",
-               ha="left" if mini else "right", va="top" if mini else "bottom", fontsize=6.2)
-    ax[1].set_xlabel("Adam step"); ax[1].set_ylabel("validation cost (32 flights)")
-    ax[1].legend(loc="lower left" if mini else "upper right")
+    # (b) the gain learned from zero through the simulated flight
+    z = np.load(DATA / "learning.npz")
+    for v, c, name in ((0, BLUE, "hover"), (5, RED, "5 m/s")):
+        ax[1].semilogy(z[f"it{v}"], z[f"cost{v}"], "o-", color=c, ms=1.8, lw=0.8, label=name)
+        ax[1].axhline(z[f"lqr{v}"], color=c, lw=0.6, ls="--")
+    ax[1].text(2, z["lqr5"] * 0.8, "LQR (dashed)", va="top", fontsize=6.2)
+    ax[1].set_xlabel("Adam step"); ax[1].set_ylabel("validation cost (32 flights)"); ax[1].legend(loc="upper right", bbox_to_anchor=(1.05, 1))
 
-    # (c) free hover on CPU: open loop, and closed loop with pushes
+    # (c) hover with pushes of three times the usual size
     z = np.load(DATA / "flight.npz")
-    tilt = lambda tr: np.degrees(np.linalg.norm(tr[:, 3:5], axis=1))
-    t = lambda tr: np.arange(len(tr)) * float(z["beat_s"])
-    ax[2].semilogy(t(z["open"]), tilt(z["open"]), color=GREY, label="open loop")
-    if "arx" in z:                                      # free-mini: the memoryless LQR fails, the one with memory holds
-        if "lqr" in z:
-            ax[2].semilogy(t(z["lqr"]), tilt(z["lqr"]), color=ORANGE, lw=0.8, label="LQR, no memory")
-        ax[2].semilogy(t(z["arx"]), tilt(z["arx"]), color=BLUE, label="LQR, 1-beat memory")
-        if "learned" in z:
-            ax[2].semilogy(t(z["learned"]), tilt(z["learned"]), color=RED, lw=0.8, label="learned gain")
-    else:
-        ax[2].semilogy(t(z["lqr"]), tilt(z["lqr"]), color=BLUE, label="LQR")
-        ax[2].semilogy(t(z["diffsim"]), tilt(z["diffsim"]), color=RED, lw=0.8, label="learned gain")
-    best = z["arx"] if "arx" in z else z["lqr"]
-    for wb in (30, 60, 90):
-        ax[2].axvline(wb * float(z["beat_s"]), color="k", lw=0.4, ls=":")
-    ax[2].text(60 * float(z["beat_s"]), 75, "pushes", ha="center", va="top", fontsize=6.2,
-               bbox=dict(fc="w", ec="none", pad=0.6))
-    ax[2].set_ylim(0.01, 100); ax[2].set_xlim(0, t(best)[-1])
-    ax[2].set_xlabel("time (s)"); ax[2].set_ylabel("body tilt (deg)")
-    ax[2].legend(loc="lower right", ncol=1, handlelength=1.3, borderaxespad=0.1, labelspacing=0.25, frameon=True,
-                 facecolor="w", framealpha=0.9, edgecolor="none")
+    for name, c, label in (("open", GREY, "open loop"), ("lqr", BLUE, "LQR, tuned"), ("learned", RED, "learned gain")):
+        ax[2].semilogy(z[f"{name}_t"] - z[f"{name}_t"][0], np.maximum(z[f"{name}_tilt"], 1e-3), color=c, lw=0.9, label=label)
+    t = z["lqr_t"] - z["lqr_t"][0]
+    for k in (30, 60, 90):
+        ax[2].axvline(t[k], color="k", lw=0.4, ls=":")
+    ax[2].set_ylim(0.05, 100); ax[2].set_xlim(0, t[-1]); ax[2].set_xlabel("time (s)"); ax[2].set_ylabel("attitude error (deg)")
+    ax[2].legend(loc="upper right", handlelength=1.3, borderaxespad=0.1, labelspacing=0.25, frameon=True, facecolor="w", framealpha=0.9, edgecolor="none")
 
-    # (d) hover -> 5 m/s -> hover under the speed-scheduled gain
-    mini = (DATA / "fly_fwd.npy").exists()               # the target-scale flight (opt/mini/msched.py fly --log), else the 0.70 m one
-    g = np.load(DATA / "fly_fwd.npy" if mini else ROOT / "opt/runs_cf/sched/fly5.npy")
-    tt = np.cumsum(g[:, 8]) - g[:, 8]
-    ax[3].plot(tt, g[:, 2], color="k", lw=0.5, ls="--", label="commanded")
-    ax[3].plot(tt, g[:, 3], color=BLUE, label="flown")
-    ax[3].set_xlabel("time (s)"); ax[3].set_ylabel("forward speed (m/s)")
-    ax[3].set_ylim(-0.1, 3.6 if mini else 8.6); ax[3].set_xlim(0, tt[-1])
-    ax2 = ax[3].twinx()
-    ax2.spines["right"].set_visible(True)
-    ax2.plot(tt, g[:, 9], color=RED, lw=0.8, label="crank power")
-    ax2.set_ylabel("crank power (W)", color=RED); ax2.tick_params(axis="y", colors=RED)
-    ax2.set_ylim(0, 75 if mini else 32.2); ax2.set_yticks([0, 20, 40] if mini else [0, 10, 20])
-    h = ax[3].get_legend_handles_labels(); h2 = ax2.get_legend_handles_labels()
-    ax[3].legend(h[0] + h2[0], h[1] + h2[1], loc="upper left", ncol=2, columnspacing=0.8, handlelength=1.4,
-                 borderaxespad=0.1, labelspacing=0.2)
+    # (d) hover -> 5 m/s -> hover
+    t = z["fly5_t"] - z["fly5_t"][0]
+    ax[3].plot(t, z["fly5_cmd"][:, 0], color="k", lw=0.5, ls="--", label="commanded"); ax[3].plot(t, z["fly5_vel"][:, 0], color=BLUE, label="flown")
+    ax[3].set_xlabel("time (s)"); ax[3].set_ylabel("forward speed (m/s)"); ax[3].set_ylim(-0.1, 8.4); ax[3].set_xlim(0, t[-1])
+    ax2 = ax[3].twinx(); ax2.spines["right"].set_visible(True); ax2.plot(t, z["fly5_P"], color=RED, lw=0.8, label="crank power")
+    ax2.set_ylabel("crank power (W)", color=RED); ax2.tick_params(axis="y", colors=RED); ax2.set_ylim(0, 12.6); ax2.set_yticks([0, 4, 8])
+    h, h2 = ax[3].get_legend_handles_labels(), ax2.get_legend_handles_labels()
+    ax[3].legend(h[0] + h2[0], h[1] + h2[1], loc="upper left", ncol=2, columnspacing=0.8, handlelength=1.4, borderaxespad=0.1, labelspacing=0.2)
     for a, s in zip(ax, "abcd"):
         tag(a, s, -0.2, 1.0)
     fig.subplots_adjust(left=0.05, right=0.955, bottom=0.2, top=0.93, wspace=0.4)
     fig.savefig(FIGS / "fig_results.pdf")
     fig.savefig(FIGS / "fig_results.png", dpi=200)
-    print(f"co-design r1: {len(rows)} feasible candidates, generations 0..{gen.max()}, baseline "
-          f"{base['hover_W_per_N']:.1f} W/N at {base['v_max']} m/s, best {wn.min():.1f} W/N")
-    print(f"gain learning: zero {cost(val['zero'])[0]:.0f} -> {cost(val['zero'])[-1]:.2f}, tune {lqr:.2f} -> {cost(val['tune'])[-1]:.2f}")
-    print(f"flight: open loop lost at wingbeat {len(z['open']) - 1}; LQR lost at {len(z['lqr']) - 1 if 'lqr' in z else 'n/a'}; pushed tilt max "
-          f"{tilt(best).max():.1f} deg, final {tilt(best)[-1]:.2f} deg; cruise {tt[-1] + g[-1, 8]:.1f} s, P max {g[:, 9].max():.1f} W")
 
 
 if __name__ == "__main__":

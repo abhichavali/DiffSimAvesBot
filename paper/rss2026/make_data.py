@@ -1,132 +1,73 @@
 #!/usr/bin/env python3
-"""Simulate the data behind the RSS 2026 abstract's figures (CPU MuJoCo, a few minutes).
+"""Simulate the data behind the RSS 2026 abstract's figures (CPU MuJoCo, about 2 minutes).
 
     PYTHONPATH=src uv run python paper/rss2026/make_data.py [bench] [flight]
 
-Writes paper/rss2026/figs/data/{bench,flight}.npz; make_figures.py plots them. The design is designs/hummer/free-mini2
-(env DESIGN=designs/hummer/free-fast re-makes the 0.70 m bird's data), stepped at its own world.timestep.
+Writes paper/rss2026/figs/data/{bench,flight}.npz; make_figures.py plots them. The design is designs/hummer/free-mini4 (env DESIGN: another one
+with a vector_schedule). learned_gain.npz there holds the gains learned from zero (opt/mini/vec_learn.py, then `vec.py tune`), for the same trims.
 """
 import math
 import os
 import sys
-from argparse import Namespace
 from pathlib import Path
 
-import mujoco
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "opt/mini")]
+OUT = Path(__file__).resolve().parent / "figs" / "data"
+DESIGN = ROOT / os.environ.get("DESIGN", "designs/hummer/free-mini4")
+
+import vec                                              # first: it sets the step loop up
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "src")]
-OUT = Path(__file__).resolve().parent / "figs" / "data"
-DESIGN = ROOT / os.environ.get("DESIGN", "designs/hummer/free-mini2")
-TG, CONTROL = DESIGN / "shoulder.tg", DESIGN / "control.tg"
+
+def bench(keep=3, speeds=(0.0, 5.0)):
+    """The tethered bird at trim: the launch cradle holds the mean pose while the phase-locked drive flaps the wings. Per step over the last
+    ``keep`` wingbeats in hover: both wings' stroke / deviation / passive pitch in the body frame, the summed lift, the four crank torques and
+    speeds; ``poses`` is qpos over the last wingbeat. At the other speeds: only the summary, printed."""
+    L, S, step, out = vec.L, dict(np.load(DESIGN / "vec_sched.npz")), vec.L.Drive.step, {}
+    for v in speeds:
+        rows, poses = [], []
+
+        def rec_step(self):
+            lift = step(self)
+            m, d, ids = self.sim.model, self.sim.data, self.sim.crank_ids
+            Ra, row = d.xmat[m.body("airframe").id].reshape(3, 3), [lift, *d.actuator_force[ids], *d.actuator_velocity[ids]]
+            for sgn, s in zip((1, -1), "LR"):
+                span = Ra.T @ d.xmat[m.body(f"{s}_wing").id].reshape(3, 3)[:, 2] * sgn        # span axis (wing local z) in the body frame
+                row += [math.atan2(span[0], span[1]), math.asin(np.clip(span[2], -1, 1)), d.qpos[m.joint(f"{s}_wing_pitch").qposadr[0]]]
+            rows.append(row); poses.append(d.qpos.copy())
+            return lift
+
+        L.Drive.step, L.FAST = rec_step, False                                # the Python loop: every step can be seen
+        try:
+            u = S["u"][list(S["v"]).index(v)]; bird, rel = vec.release(DESIGN, v, u)
+        finally:
+            L.Drive.step, L.FAST = step, True
+        dt, T = bird.model.opt.timestep, 2 * math.pi / bird.omega / math.exp(u[0]); n, W = round(T / dt), bird.model.body_mass.sum() * 9.81
+        r = np.array(rows)[-keep * n:]; az = np.unwrap(r[:, 9]); beats = np.array(rows)[-6 * n:, 0].reshape(6, n).mean(1)
+        lift = r[:n, 0]; up = np.gradient(az[:n]) > 0; tq = np.abs(r[:, 1:5]); deg = np.degrees
+        print(f"tethered at {v:g} m/s: weight {W * 1e3:.0f} mN, f {1 / T:.1f} Hz | stroke {deg(np.ptp(az)):.0f} deg p-p, deviation {deg(r[:, 10].min()):.0f}..{deg(r[:, 10].max()):.0f}, "
+              f"pitch {deg(r[:, 11].min()):.0f}..{deg(r[:, 11].max()):.0f} deg | lift mean {r[:, 0].mean() * 1e3:.0f} mN, max {r[:, 0].max():.2f} N, beat means {beats.min() * 1e3:.1f}..{beats.max() * 1e3:.1f}; "
+              f"{lift[up].sum() / lift.sum():.0%} of it while the stroke angle grows ({up.mean():.0%} of the beat), peaks {lift[up].max():.2f} / {lift[~up].max():.2f} N | "
+              f"motoring power {np.maximum(r[:, 1:5] * r[:, 5:9], 0).sum(1).mean():.2f} W | peak torque per crank {np.round(tq.max(0) * 1e3)} mNm, rms {np.round(np.sqrt((tq ** 2).mean(0)) * 1e3)}")
+        if not out:
+            out = dict(t=np.arange(len(r)) * dt, period=T, weight=W, lift=r[:, 0], torque=r[:, 1:5], stroke=r[:, [9, 12]], deviation=r[:, [10, 13]],
+                       pitch=r[:, [11, 14]], poses=np.array(poses[-n::8]))
+    np.savez_compressed(OUT / "bench.npz", **{k: np.asarray(x, np.float32) if k not in ("poses",) else x for k, x in out.items()})
 
 
-def dt_ms():
-    from morphology.tg_parser import load_morphology
-
-    return load_morphology(TG).world.timestep * 1e3
-
-
-def bench(n_cradle=30, keep=3):
-    """The tethered bird at trim: the launch cradle holds the mean pose while the phase-locked hover drive
-    flaps the wings (hover.launch.release, Drive.step hooked as opt/cruise/evalw.py does). Per step over the
-    last ``keep`` wingbeats: both wings' emergent stroke / deviation / passive pitch in the body frame, the
-    summed lift, the four crank torques and speeds. ``poses`` is qpos over the last wingbeat."""
-    from hover import launch as L
-    from hover.policy import load_flight_policy
-
-    fp = load_flight_policy(CONTROL)
-    bird = L.load_bird(TG, control=CONTROL, dt_ms=dt_ms())
-    m = bird.model
-    wings = [m.body(f"{s}_wing").id for s in "LR"]
-    pitch = [m.joint(f"{s}_wing_pitch").qposadr[0] for s in "LR"]
-    rows, poses, step = [], [], L.Drive.step
-
-    def rec_step(self):
-        lift = step(self)
-        d, ids = self.sim.data, self.sim.crank_ids
-        poses.append(d.qpos.copy())
-        del poses[:-n]                                               # the last wingbeat's poses
-        Ra = d.xmat[bird.af].reshape(3, 3)
-        row = [lift, *d.actuator_force[ids], *d.actuator_velocity[ids]]
-        for sgn, w, p in zip((1, -1), wings, pitch):
-            span = Ra.T @ d.xmat[w].reshape(3, 3)[:, 2] * sgn        # span axis (wing local z) in the body frame
-            row += [math.atan2(span[0], span[1]), math.asin(np.clip(span[2], -1, 1)), d.qpos[p]]
-        rows.append(row)
-        return lift
-
-    T, dt = 2 * math.pi / bird.omega, m.opt.timestep
-    n = round(T / dt)
-    L.Drive.step = rec_step
-    try:
-        rel = L.release(bird, fp.theta, fp.attitude, fp.K, n_cradle=n_cradle, n_avg=keep, k_phi=fp.phase_lock,
-                        cradle_hz=fp.cradle_hz)
-    finally:
-        L.Drive.step = step
-    full = np.array(rows)
-    beat_lift = full[:, 0].reshape(n_cradle, n).mean(1)
-    r = full[-keep * n:]
-    W = m.body_mass.sum() * 9.81
-    power = (full[:, 1:5] * full[:, 5:9]).sum(1).reshape(n_cradle, n).mean(1)
-    np.savez(OUT / "bench.npz", t=np.arange(len(r)) * dt, period=T, weight=W, lift=r[:, 0], torque=r[:, 1:5],
-             crank_vel=r[:, 5:9], stroke=r[:, [9, 12]], deviation=r[:, [10, 13]], pitch=r[:, [11, 14]],
-             beat_lift=beat_lift, beat_power=power, cradle_wrench=rel.cradle_wrench,
-             poses=np.array(poses[::8]))                               # the last wingbeat, for the model figure
-    tq = np.abs(r[:, 1:5])
-    print(f"tethered: weight {W * 1e3:.0f} mN, f {1 / T:.2f} Hz, {n} steps per beat | stroke L "
-          f"{np.degrees(np.ptp(r[:, 9])):.0f} deg p-p, mean {np.degrees(r[:, 9].mean()):.0f}, deviation "
-          f"{np.degrees(r[:, 10].min()):.0f}..{np.degrees(r[:, 10].max()):.0f}, pitch {np.degrees(r[:, 11].min()):.0f}.."
-          f"{np.degrees(r[:, 11].max()):.0f} deg | lift mean {r[:, 0].mean() * 1e3:.0f} mN (last 10 beats "
-          f"{beat_lift[-10:].min() * 1e3:.0f}..{beat_lift[-10:].max() * 1e3:.0f}) | power {power[-10:].mean():.2f} W | "
-          f"peak torque {tq.max() * 1e3:.0f} mNm | residual cradle force {np.round(rel.cradle_wrench[:3] * 1e3, 1)} mN")
-
-
-def flight(beats=120):
-    """Free flight of the released bird: open loop, the per-wingbeat LQR and the gain tuned through the
-    differentiable simulator (when the design dir has them), the last two with verify_hover's pushes at wingbeats
-    30 / 60 / 90. Also prints each flight's peak crank torque and mean motoring power (every step, Drive.step hooked)."""
-    from hover import evaluate as E
-    from hover import launch as L
-
-    DT, crank, step = dt_ms(), [], L.Drive.step
-
-    def rec_step(self):
-        out = step(self)
-        d, ids = self.sim.data, self.sim.crank_ids
-        crank.append((np.abs(d.actuator_force[ids]).max(), np.maximum(d.actuator_force[ids] * d.actuator_velocity[ids], 0).sum()))
-        return out
-
-    def spec(**kw):
-        a = Namespace(open_loop=False, lqr=None, ctrl=None, obs=None, mode="lqg", process_scale=1.0, noise_scale=None,
-                      pos_noise_scale=1.0, pos_latency_ms=0.0, att_mode=None, seed=0)
-        a.__dict__.update(kw)
-        return E.spec_from_args(a, CONTROL)
-
-    runs = {"open": (spec(open_loop=True), None)}
-    if (DESIGN / "lqr.npz").exists():
-        runs["lqr"] = (spec(lqr=DESIGN / "lqr.npz"), E.VERIFY_PUSHES)
-    if (DESIGN / "hover_arx.npz").exists():              # free-mini: the controller on the model with memory
-        runs["arx"] = (spec(ctrl=DESIGN / "hover_arx.npz"), E.VERIFY_PUSHES)
-    if (DESIGN / "hover_learned.npz").exists():          # free-mini2: the gain learned from zero (learn_memory_gain.py)
-        runs["learned"] = (spec(ctrl=DESIGN / "hover_learned.npz"), E.VERIFY_PUSHES)
-    runs.update({name: (spec(lqr=DESIGN / f), E.VERIFY_PUSHES) for name, f in
-                 (("diffsim", "diffsim_gain_tune.npz"), ("diffsim_zero", "diffsim_gain_zero.npz")) if (DESIGN / f).exists()})
+def flight(beats=130):
+    """Released flights in C. Hover with verify_hover's pushes, three times their size, at wingbeats 30 / 60 / 90: no feedback, the tuned LQR and the
+    learned gain. Then hover -> 5 m/s -> hover under the LQR."""
+    S = dict(np.load(DESIGN / "vec_sched.npz")); T = dict(S, **np.load(OUT / "learned_gain.npz")); assert T["K"].shape == S["K"].shape, "learned_gain.npz is free-mini4's"; hover = [((0, 0, 0), beats)]
+    none = dict(S, K=0 * S["K"], keep=0.0, kv=0.0)
+    runs = {"open": (none, hover, dict(pushes={5: vec.pushes(.1)[30]})), "lqr": (S, hover, dict(pushes=vec.pushes(3))), "learned": (T, hover, dict(pushes=vec.pushes(3))),
+            "fly5": (S, [((5, 0, 0), 60), ((0, 0, 0), 20)], {})}
     out = {}
-    L.Drive.step = rec_step
-    try:
-        for name, (sp, kicks) in runs.items():
-            crank.clear()
-            tr, _, _ = E.fly(sp, TG, CONTROL, DT, beats, kicks=kicks)
-            out[name] = tr
-            tilt, c = np.degrees(np.linalg.norm(tr[:, 3:5], axis=1)), np.array(crank)
-            print(f"flight {name}: {len(tr) - 1} wingbeats, tilt max {tilt.max():.1f} deg, pos max "
-                  f"{np.linalg.norm(tr[:, :3], axis=1).max() * 1e3:.0f} mm | crank torque peak {c[:, 0].max() * 1e3:.0f} mNm "
-                  f"(99.9th percentile {np.percentile(c[:, 0], 99.9) * 1e3:.0f}), motoring power {c[:, 1].mean():.1f} W", flush=True)
-    finally:
-        L.Drive.step = step
-    _, _, fp = E.load(TG, CONTROL, DT)
-    np.savez(OUT / "flight.npz", beat_s=2 * math.pi / fp.control.omega, **out)
+    for name, (sched, route, kw) in runs.items():
+        ok, g = vec.fly(DESIGN, sched, route, **kw); print(f"{name}: {vec.summary(ok, g)}\n    {g['cmd'][:, 0] @ g['T']:.1f} m, tilt at the end {g['tilt'][-1]:.2f} deg, flap {1 / g['T'].max():.1f}..{1 / g['T'].min():.1f} Hz")
+        out.update({f"{name}_{k}": g[k] for k in ("t", "tilt", "err", "cmd", "vel", "P", "peak", "T")})
+    np.savez_compressed(OUT / "flight.npz", **{k: np.asarray(x, np.float32) for k, x in out.items()})
 
 
 if __name__ == "__main__":
