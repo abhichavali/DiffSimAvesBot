@@ -24,6 +24,8 @@ def _rec_step(self):
 
 
 L.Drive.step = _rec_step
+if L.FAST:                                        # the C loop never calls step: its records have the same first 9 columns
+    L.SINKS.append(lambda r: REC.extend(r[:, :9]))
 
 
 def stats(r, n, n_avg, W, F, M):

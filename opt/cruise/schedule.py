@@ -86,8 +86,7 @@ def fly(a):
         drive.set_theta(theta)
         phi += 2 * math.pi; n = beat_steps(drive, phi)
         evalw.REC.clear(); c0 = d.subtree_com[0].copy()
-        for _ in range(n):
-            drive.step()
+        drive.advance(n)
         r = np.array(evalw.REC); T = n * dt; v_mean = (d.subtree_com[0] - c0) / T
         log.append((k, 2 * leg + held, cr.vel[0], v_mean @ cr.e_f, v_mean[2], np.linalg.norm(x[:3]), err, 1 / T, T,
                     r[:, 1].mean(), r[10:n - 2, 2].max(), r[:, 2].max()))

@@ -21,7 +21,7 @@ from morphology.tg_parser import load_morphology
 # (hover.policy) and are not part of the drive.
 CRANKS = ("L_t1", "L_t4", "R_t1", "R_t4")
 FLIGHT_KEYS = ("hover_attitude", "phase_lock", "closed_loop", "command_loop", "command_observer", "cradle_hz",
-               "cruise_schedule")
+               "cruise_schedule", "vector_schedule")
 
 
 @dataclass(frozen=True)

@@ -11,6 +11,7 @@ A flight control .tg is an ordinary control file (runtime.control_signal) plus:
     command_observer = command_observer.npz  its sensor-fed observer (hover.reduced lqg on pos,att,w; optional)
     cruise_schedule = cruise_schedule.npz  speed-scheduled cruise from hover to top speed (hover.cruise;
                                            opt/cruise/schedule.py export)
+    vector_schedule = vec_sched.npz        speed-scheduled force-vectored flight (hover.vector; opt/mini/vec.py build)
 The crank speed a0 must equal 2 pi fundamental_frequency (the crank-locked clock).
 """
 
@@ -38,6 +39,7 @@ class FlightPolicy:
     observer: dict | None = None   # hover.reduced.load_controller of command_observer, or None
     cradle_hz: float = 1.5         # launch-cradle bandwidth [Hz] (hover.launch.release; key cradle_hz)
     cruise: dict | None = None     # hover.cruise.load_schedule of cruise_schedule, or None
+    vector: dict | None = None     # hover.vector.load_schedule of vector_schedule, or None
 
     @property
     def K(self) -> int:
@@ -113,14 +115,18 @@ def load_flight_policy(path) -> FlightPolicy:
     if "cruise_schedule" in fv:
         from hover.cruise import load_schedule
         cruise = load_schedule(path.parent / fv["cruise_schedule"])
+    vector = None
+    if "vector_schedule" in fv:
+        from hover.vector import load_schedule
+        vector = load_schedule(path.parent / fv["vector_schedule"])
     return FlightPolicy(control, np.concatenate([[0.0], a.ravel(), b.ravel()]), att / np.linalg.norm(att),
                         float(re.match(r"[-+.\deE]+", fv.get("phase_lock", "20")).group()), mlp, path, command, observer,
-                        float(re.match(r"[-+.\deE]+", fv.get("cradle_hz", "1.5")).group()), cruise)
+                        float(re.match(r"[-+.\deE]+", fv.get("cradle_hz", "1.5")).group()), cruise, vector)
 
 
 def write_flight_control(path, *, a0, depth_a, depth_b, attitude, phase_lock=20.0, closed_loop=None,
                          bird="hummer", header="", command_loop=None, command_observer=None,
-                         cradle_hz=1.5) -> None:
+                         cradle_hz=1.5, vector_schedule=None) -> None:
     """Write a flight control .tg: crank speed a0 [rad/s], per-crank harmonic DEPTHS (4, K) as fractions of a0."""
     depth_a, depth_b = np.asarray(depth_a), np.asarray(depth_b)
     K = depth_a.shape[1]
@@ -143,4 +149,6 @@ def write_flight_control(path, *, a0, depth_a, depth_b, attitude, phase_lock=20.
         lines.append(f"command_loop = {command_loop}")
     if command_observer:
         lines.append(f"command_observer = {command_observer}")
+    if vector_schedule:
+        lines.append(f"vector_schedule = {vector_schedule}")
     Path(path).write_text("\n".join(lines) + "\n")

@@ -42,6 +42,8 @@ def hook():
         return out
     rec.stroke_hook = True
     L.Drive.step = rec
+    if L.FAST:
+        L.SINKS.append(lambda r: AZ.extend(r[:, 9:11]))
     return evalw
 
 

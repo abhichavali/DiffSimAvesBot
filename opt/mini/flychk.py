@@ -33,6 +33,8 @@ def rec(self):
 
 
 L.Drive.step = rec
+if L.FAST:
+    L.SINKS.append(lambda r: rows.extend(r[:, [2, 1, 9]]))
 a = Namespace(open_loop=False, lqr=None, ctrl=d / name, obs=None, mode="lqg", process_scale=1.0, noise_scale=None,
               pos_noise_scale=1.0, pos_latency_ms=0.0, att_mode=None, seed=0)
 tr, _, _ = E.fly(E.spec_from_args(a, ctl), tg, ctl, DT, beats, kicks={k: v * push for k, v in E.VERIFY_PUSHES.items()} if push else None)

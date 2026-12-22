@@ -82,7 +82,8 @@ numbers. Never hand-edit a compiled `scene.xml`: edit the `.tg` and recompile.
 - **control.tg**: `bird`, `harmonics = K`, `fundamental_frequency = <Hz> Hz` (must equal
   a0 / 2pi: the crank is a velocity servo), `a0` (rad/s), `a_n` / `b_n` absolute. A **flight control**
   (free-standing bird, `src/hover/policy.py`) adds per-crank `a_n.<crank>` / `b_n.<crank>`,
-  `hover_attitude`, `phase_lock` and optional `closed_loop = <mlp>.npz`; see AGENTS.md "Free flight".
+  `hover_attitude`, `phase_lock` and optional `closed_loop = <mlp>.npz` or `vector_schedule = <table>.npz` (force-vectored
+  flight, `src/hover/vector.py`); see AGENTS.md "Free flight".
   Harmonics are phased on a clock that starts at rollout start (after the rest settle).
 
 ## Workflow

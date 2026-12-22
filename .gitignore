@@ -28,3 +28,6 @@ out/
 .claude/settings.local.json
 hover_scene*.xml
 opt/tendon_seeds/
+
+# compiled hover step loop (src/hover/fast.py)
+/build/

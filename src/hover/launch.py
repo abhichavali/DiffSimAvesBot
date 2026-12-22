@@ -3,6 +3,10 @@
 Drive: each crank tracks its own Fourier velocity command AND the integral of it (encoder phase lock),
     ctrl_i = w_i(phi) + K_PHI (L_des_i - L_i),   L_des_i += w_i(phi) dt,
     w_i(phi) = A0 e^g (1 + sum_k a_ik cos k phi + b_ik sin k phi)        (actuator space)
+A theta with 4 more entries (the phase offsets delta_i [rad], rad of flap phase ahead of the nominal clock) is a VECTORED
+drive: L_des_i carries delta_i, and a new g, harmonics or delta set at a wingbeat's start is eased in over that wingbeat with
+zero-slope ends, so an update costs a few mNm of rotor torque instead of a servo step. A beat then ends on phase, not
+on a step count.
 Without the lock the velocity servos let the t1/t4 crank lag drift (-0.07 / +0.05 deg per wingbeat, L/R
 opposite), which slides the trim during flight.
 
@@ -31,6 +35,8 @@ from runtime.control_signal import load_control, load_control_for_morphology
 from runtime.sim import PlateWingSim
 
 K_PHI = 20.0            # crank phase-lock gain [1/s]
+FAST = os.environ.get("HOVER_FAST") == "1"   # step in C (hover.fast): same numbers to ~1e-9, ~6x faster
+SINKS = []              # fast path only: called with every run's per-step records (hover.fast.COLS)
 N_MOTORS = 4
 
 
@@ -112,32 +118,80 @@ class Drive:
 
     def __init__(self, bird: Bird, sim: PlateWingSim, theta, K, k_phi=K_PHI):
         self.bird, self.sim, self.K, self.k_phi = bird, sim, K, k_phi
-        self.set_theta(theta)
         self.phi = 0.0
         self.L_des = sim.data.actuator_length[sim.crank_ids].copy()
+        self.delta = None                       # phase offsets (4,) of a vectored drive
+        self.set_theta(theta)
 
     def set_theta(self, theta):
-        self.g, self.a, self.b = unpack(np.asarray(theta, float), self.K)
+        theta, nh = np.asarray(theta, float), 1 + 2 * N_MOTORS * self.K
+        g0, a0, b0 = getattr(self, "g", theta[0]), getattr(self, "a", None), getattr(self, "b", None)
+        self.g, self.a, self.b = unpack(theta[:nh], self.K)
+        if len(theta) > nh:
+            if self.delta is None:              # at launch: the lock pulls the cranks to their offsets in the cradle
+                self.delta = theta[nh:].copy()
+                self.L_des = self.L_des + np.sign(self.bird.a0) * self.delta
+                a0, b0 = self.a, self.b
+            self.rate0, self.d_delta, self.delta = math.exp(g0), theta[nh:] - self.delta, theta[nh:].copy()
+            # the harmonics change over the wingbeat too: a jump of ``a`` at its start is a step of crank speed, a torque spike.
+            # Easing in sin(k tau) leaves a net angle -k / (k^2 - 1/4) per unit of b, which goes into the offset.
+            ks = np.arange(1, self.K + 1); self.da, self.db = self.a - a0, self.b - b0
+            self.d_delta = self.d_delta + self.db @ (ks / (ks ** 2 - 0.25))
+            self.phi0 = 2 * math.pi * round(self.phi / (2 * math.pi))          # this wingbeat's start
+
+    def rate(self):
+        """(crank rate / design rate, extra relative rate per crank) now: constants unless the drive is vectored."""
+        if self.delta is None:
+            return math.exp(self.g), 0.0
+        tau, g1 = self.phi - self.phi0, math.exp(self.g)
+        if tau >= 2 * math.pi:
+            return g1, 0.0
+        s, ks = (1 - math.cos(tau / 2)) / 2, np.arange(1, self.K + 1)
+        late = (1 - s) * (self.da * np.cos(ks * self.phi) + self.db * np.sin(ks * self.phi)).sum(1)
+        return self.rate0 + (g1 - self.rate0) * s, self.d_delta * (1 - math.cos(tau)) / (2 * math.pi) - late
 
     def step(self):
         ks = np.arange(1, self.K + 1)
-        w = self.bird.a0 * math.exp(self.g) * (1 + (self.a * np.cos(ks * self.phi) + self.b * np.sin(ks * self.phi)).sum(1))
+        G, extra = self.rate()
+        w = self.bird.a0 * G * (1 + extra + (self.a * np.cos(ks * self.phi) + self.b * np.sin(ks * self.phi)).sum(1))
         d = self.sim.data
         ctrl = w + self.k_phi * (self.L_des - d.actuator_length[self.sim.crank_ids])
         lift = self.sim.step(list(ctrl))
         dt = self.bird.model.opt.timestep
         self.L_des += w * dt
-        self.phi += self.bird.omega * math.exp(self.g) * dt
+        self.phi += self.bird.omega * G * dt
         return lift
 
     def beat(self, on_step=None):
         """Advance exactly one wingbeat (integer steps by construction of dt); ``on_step(data)`` after each step
         (the sensor model's hook: hover.sensors.Sensors.step)."""
         n = round(2 * math.pi / (self.bird.omega * math.exp(self.g)) / self.bird.model.opt.timestep)
+        if self.delta is not None:                      # to the nearest step to the next multiple of 2 pi
+            end = self.phi0 + 2 * math.pi - 0.5 * self.bird.omega * math.exp(self.g) * self.bird.model.opt.timestep
+            if on_step is None and FAST:
+                return self.advance(2 * n, phi_end=end)
+            while self.phi < end:
+                self.step()
+                if on_step is not None:
+                    on_step(self.sim.data)
+            return None
+        if on_step is None:
+            return self.advance(n)
         for _ in range(n):
             self.step()
-            if on_step is not None:
-                on_step(self.sim.data)
+            on_step(self.sim.data)
+
+    def advance(self, n, cradle=None, phi_end=0.0):
+        """n steps (or up to phase ``phi_end``) with nothing to do in between: in C under HOVER_FAST=1 (the only path that
+        takes a ``cradle`` or a ``phi_end``)."""
+        if FAST:
+            from hover import fast
+            rec, wrench = fast.run(self, n, cradle, phi_end)
+            for sink in SINKS:
+                sink(rec)
+            return wrench
+        for _ in range(n):
+            self.step()
 
 
 def strobe(bird: Bird, d, com_ref, q_ref):
@@ -185,7 +239,10 @@ def release(bird: Bird, theta, attitude, K, *, n_cradle=12, n_avg=6, k_phi=K_PHI
     # the last wingbeat's strobes, oldest first: a (k, 12) array whose mean is bit-identical to np.mean over a
     # deque of the same rows (converting a 901-row deque every step was ~40% of the release: 10.4 -> 6.1 s locally)
     buf, nb, iE, acc = np.empty((n, 12)), 0, np.zeros(6), []
-    for i in range(n_cradle * n):
+    if FAST:
+        acc = [drive.advance(n_cradle * n, dict(kp=kp, kd=kd, ki=ki, kr=kr, krd=krd, kri=kri, com0=com0, q0=q0, nbuf=n,
+                                                v=np.zeros(3) if v is None else v, acc_from=(n_cradle - n_avg) * n)) / (n_avg * n)]
+    for i in range(0 if FAST else n_cradle * n):
         s = strobe(bird, d, com0, q0)
         if v is not None:
             s[:3] -= v * (i * m.opt.timestep); s[6:9] -= v
@@ -230,7 +287,10 @@ def fly(bird: Bird, rel: Released, theta, n_beats, *, policy=None, kicks=None, s
             break
         obs = s if sensor is None else sensor.read(d, s)
         drive.set_theta(np.asarray(theta) + (policy(obs) if policy is not None else 0.0))
-        drive.beat(on_step)
+        try:
+            drive.beat(on_step)
+        except FloatingPointError:                       # the C loop's way to say what the next strobe says without it: lost
+            out.append(np.full(12, np.nan)); break
     else:
         mujoco.mj_forward(m, d)
         out.append(strobe(bird, d, rel.com_ref, rel.q_ref) - rel.x_orbit)
