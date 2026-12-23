@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Draw the RSS 2026 abstract's figures into paper/rss2026/figs/.
 
-    PYTHONPATH=src uv run python paper/rss2026/make_data.py       # once: simulate wingbeat.npz / joint.npz / flight.npz
-    PYTHONPATH=src uv run python paper/rss2026/make_figures.py [model] [wingbeat] [results]
+    PYTHONPATH=src uv run python paper/rss2026/make_data.py       # once: simulate wingbeat.npz / joint.npz / tendons.npz / loads.npz / flight.npz
+    PYTHONPATH=src uv run python paper/rss2026/make_figures.py [model] [wingbeat] [tendons] [loads] [results]
 
 ``results`` also reads search.npz (every candidate of the opt/mini/vec_search.py runs that led to free-mini4) and learning.npz
 (validation of the opt/mini/vec_learn.py runs from zero), packed from run logs that are not committed.
@@ -243,7 +243,55 @@ def wingbeat():
     fig.savefig(FIGS / "fig_wingbeat.png", dpi=200)
 
 
-# ------------------------------------------------------------------- Fig. 3: shape search, gain learning and flight
+# ------------------------------------------------------------- Fig. 4: a softer and a stiffer tendon net in the launch cradle
+def tendons():
+    z = np.load(DATA / "tendons.npz"); fig, ax = plt.subplots(1, 2, figsize=(COL, 1.65)); shade = plt.cm.viridis_r(np.linspace(0.12, 1, len(z["scale"])))
+    for i, k in enumerate(z["scale"]):
+        for a, y in zip(ax, (z["lift"][i], z["stroke"][i])):
+            a.plot(z["f"][i], y, "o-", color=shade[i], ms=1.8, lw=1.3 if k == 1 else 0.8, label=rf"${k:g}\times$")
+    ax[0].axhline(1, color="k", lw=0.5, ls="--"); ax[0].text(z["f"].min(), 0.97, "weight", fontsize=6.2, va="top")
+    ax[0].set_ylabel("mean lift / weight"); ax[1].set_ylabel("stroke angle (deg)"); ax[0].set_ylim(0, 2); ax[1].set_ylim(0, 120)
+    fig.legend(*ax[0].get_legend_handles_labels(), ncol=6, loc="upper center", columnspacing=1.2, handlelength=1.6, borderaxespad=0.1)
+    for a, s in zip(ax, "ab"):
+        a.set_xlabel("flapping rate (Hz)"); tag(a, s, -0.2, 0.98)
+    fig.subplots_adjust(left=0.115, right=0.99, bottom=0.2, top=0.86, wspace=0.36)
+    fig.savefig(FIGS / "fig_tendons.pdf"); fig.savefig(FIGS / "fig_tendons.png", dpi=200)
+
+
+# -------------------------------------------------------------------- Fig. 3: crank power and torque over the flight envelope
+def loads():
+    z = np.load(DATA / "loads.npz"); fig, ax = plt.subplots(1, 4, figsize=(FULL, 1.75)); v = z["v"]; supra, pect = BLUE, ORANGE
+    _, motoring, air, joints, rest = z["P"].T
+    ax[0].stackplot(v, air, joints, rest, colors=[SKY, "#BBBBBB", GREEN], lw=0); ax[0].plot(v, motoring, "k--", lw=0.8)
+    for y, s in ((air / 2, "air"), (air + joints / 2, "crank and hinge friction"), (air + joints + rest / 2, "tendons")):
+        ax[0].text(2.5 if s != "tendons" else 0.7, np.interp(2.5 if s != "tendons" else 0.7, v, y), s, ha="center", va="center", fontsize=6.2)
+    ax[0].text(5, motoring[-1] + 0.35, "motoring power", ha="right", va="bottom", fontsize=6.2)
+    ax[0].set_ylim(0, 10); ax[0].set_ylabel("crank power (W)")
+    for i, (name, c) in enumerate((("SUPRA", supra), ("PECT", pect))):
+        ax[1].plot(v, z["peak"][:, i], "o-", color=c, ms=2, label=f"{name} peak"); ax[1].plot(v, z["rms"][:, i], "s--", color=c, ms=1.8, lw=0.8, label=f"{name} rms")
+    ax[1].axhline(17.3, color="k", lw=0.5, ls=":"); ax[1].text(5, 12, "continuous torque (estimate)", fontsize=6.2, ha="right", va="top")      # opt/mini/realism.py's motor, geared for the fastest crank in hover
+    ax[1].set_ylim(0, 85); ax[1].set_ylabel("crank torque (mNm)"); ax[1].legend(ncol=2, loc="upper center", bbox_to_anchor=(0.54, 1.02), columnspacing=0.8, handlelength=1.5, borderaxespad=0.1, labelspacing=0.2)
+    x = np.linspace(0, 1, z["wave"].shape[2])
+    for n, ls in ((0, "-"), (5, "--")):
+        for i, (name, c) in enumerate((("SUPRA", supra), ("PECT", pect))):
+            ax[2].plot(x, z["wave"][n, i], color=c, ls=ls, lw=0.9, label=f"{name}, " + ("hover" if n == 0 else "5 m/s"))
+    ax[2].set_ylim(0, 85); ax[2].set_ylabel("crank torque (mNm)"); ax[2].legend(ncol=2, loc="upper center", bbox_to_anchor=(0.54, 1.02), columnspacing=0.6, handlelength=1.3, fontsize=5.8, borderaxespad=0.1, labelspacing=0.2)
+    for k, name, c in (("push", "pushes", GREEN), ("move", "side, up, down, turn", PURPLE), ("speed", "speed changes", SKY)):
+        ax[3].scatter(z[f"{k}_P"], z[f"{k}_peak"], s=1.6, color=c, linewidths=0, alpha=0.6, label=name, rasterized=True)
+    top = z["peak"].max(1); ax[3].plot(motoring, top, "k.-", ms=4, lw=0.7, label="steady, 0 to 5 m/s")
+    for i, (dx, dy) in ((0, (4, -7)), (5, (-6, 5))):
+        ax[3].annotate(f"{v[i]:g}", (motoring[i], top[i]), (dx, dy), textcoords="offset points", fontsize=6.2)
+    ax[3].set_xlabel("crank power (W)"); ax[3].set_ylabel("peak crank torque (mNm)"); ax[3].set_ylim(40, 85); ax[3].legend(loc="upper right", markerscale=2, handletextpad=0.4, borderaxespad=0.1, labelspacing=0.2)
+    for a, s in zip(ax, "abcd"):
+        tag(a, s, -0.2, 0.98)
+    for a in ax[:2]:
+        a.set_xlabel("forward speed (m/s)")
+    ax[2].set_xlabel("time (wingbeats)"); ax[0].set_xlim(0, 5); ax[2].set_xlim(0, 1)
+    fig.subplots_adjust(left=0.05, right=0.995, bottom=0.19, top=0.95, wspace=0.34)
+    fig.savefig(FIGS / "fig_loads.pdf"); fig.savefig(FIGS / "fig_loads.png", dpi=200)
+
+
+# ------------------------------------------------------------------- Fig. 5: shape search, gain learning and flight
 def results():
     fig = plt.figure(figsize=(FULL, 2.75)); gs = fig.add_gridspec(2, 4, height_ratios=[0.95, 1.4]); ax = [fig.add_subplot(gs[1, i]) for i in range(4)]
     z, top, v = np.load(DATA / "wingbeat.npz"), fig.add_subplot(gs[0, :]), range(6)          # the flying bird at each speed, wings a fifth into the wingbeat
@@ -253,7 +301,7 @@ def results():
     z = np.load(DATA / "search.npz"); ok = z["ok"]; g, wn = z["gen"][ok], (z["P0"] / z["W"])[ok]
     sc = ax[0].scatter(g, wn, c=z["peak5"][ok] * 1.0, s=1.2, cmap="viridis_r", vmin=40, vmax=80, linewidths=0, rasterized=True)
     first = np.flatnonzero(np.diff(z["stage"], prepend=-1))
-    for i in (1, 3):                                    # tendons become strings; tipping over by itself is charged
+    for i in (1, 3):                                    # slack tendons lose their damper; tipping over by itself is charged
         ax[0].axvline(z["gen"][first[i]], color="k", lw=0.4, ls=":")
     ax[0].set_ylim(18, 48); ax[0].set_xlim(0, z["gen"].max() + 1)
     cax = ax[0].inset_axes([0.3, 0.87, 0.5, 0.04]); cb = fig.colorbar(sc, cax=cax, orientation="horizontal", ticks=[40, 60, 80])
@@ -295,5 +343,5 @@ def results():
 
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or ("model", "wingbeat", "results"):
-        {"model": model, "wingbeat": wingbeat, "results": results}[name]()
+    for name in sys.argv[1:] or ("model", "wingbeat", "tendons", "loads", "results"):
+        {"model": model, "wingbeat": wingbeat, "tendons": tendons, "loads": loads, "results": results}[name]()

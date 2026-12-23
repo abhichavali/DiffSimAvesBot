@@ -83,7 +83,7 @@ context (any agent that can spawn subagents can use its prompt).
 | `tests/`, `tests/golden/` | pytest suite; golden behavior harness | `tests/golden/harness.py` docstring |
 | `docs/` | `findings/` (dated findings, decisions, negative results); `flight_demos.org` (free airframe, free-flight status and findings, renders); `history/` (frozen campaign logs, pre-2026-09 numbers) | |
 | `assets/wing.stl` | the wing mesh the aero strips are measured from | |
-| `paper/rss2026/` | RSS 2026 long abstract (sections III-B, III-C, IV, V): `main.tex`, `references.bib`, figures | `make_data.py` (CPU sims -> `figs/data/`; env `DESIGN`, default `designs/hummer/free-mini4`), `make_figures.py` (also reads `figs/data/{search,learning}.npz`, packed from `opt/runs_vec` logs; every figure shows the free-flying bird in its hummingbird skin, never the bench rig, and needs the rufous meshes, `flying.BIRD_ASSETS_DIR`), then `pdflatex` + `bibtex` |
+| `paper/rss2026/` | RSS 2026 long abstract (sections III-B, III-C, IV, V): `main.tex`, `references.bib`, figures | `make_data.py` (CPU sims -> `figs/data/`; env `DESIGN`, default `designs/hummer/free-mini4`, the only bird in the paper), `make_figures.py` (also reads `figs/data/{search,learning}.npz`, packed from `opt/runs_vec` logs; every figure shows the free-flying bird in its hummingbird skin, never the bench rig, and needs the rufous meshes, `flying.BIRD_ASSETS_DIR`), then `pdflatex` + `bibtex` |
 
 Names that mislead:
 
@@ -256,7 +256,7 @@ uv run python -m tests.golden check [--quick]      # behavior check (see below)
 - `designs/hummer/free-mini4/` is the one to start new target-size work from (finding `2026-12-22-free-mini4-naturally-steady-at-5-mps`): string tendons
   (`slack_damping = false`), 36.1 g, up to 0.27 m, 27.7 Hz, 8.1 W, 56 mNm, 24% spare lift; 7.5 W at 5 m/s. It flies 0-5-0 m/s, side/up/down moves and 3x pushes
   at 0, 3 and 5 m/s, and keeps 0.17 of each flap-rate correction in its trim (`keep`), which carries wings 20% too heavy and 2 g of extra payload
-  through 0-5-0 (2.5 g sinks it). Its gain is the finite-difference LQR, tuned on random flights of birds with weight errors (finding `2026-12-22-tuning-on-random-flights`); gains learned from zero (`opt/mini/vec_learn.py`) take pushes with less
+  through 0-5-0 (2.5 g sinks it). A stiffer shoulder net gives it more spare lift for more hover power (1.5 times: 1.87 times the weight, 9.9 W; not flown; finding `2026-12-23-free-mini4-tendon-stiffness-sets-spare-lift`). Its gain is the finite-difference LQR, tuned on random flights of birds with weight errors (finding `2026-12-22-tuning-on-random-flights`); gains learned from zero (`opt/mini/vec_learn.py`) take pushes with less
   tilt but lose long maneuvers (finding `2026-12-22-learned-vs-finite-difference-gain`).
 - **Any change to the free bird or its physics invalidates its policy**: re-derive it
   (trim -> LQR -> distill -> verify, ~3 min on a laptop, or `opt/hover_gpu.py derive --trim` on a GPU) with the
