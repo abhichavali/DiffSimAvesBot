@@ -28,7 +28,7 @@
 \maketitle
 
 \begin{abstract}
-The abstract goes here.
+Most flapping-wing robots drive their wings through gears and rigid linkages that prescribe the stroke, whereas a hummingbird's shoulder is held and moved by muscles and tendons. We present AVESBot, a simulated hummingbird-inspired robot whose wings are connected to its body only through tendons. In each shoulder, twelve tendons hold a floating strut that carries the wing, and two crank motors pull on this strut through two more. We modeled the robot in MuJoCo with blade-element aerodynamics and searched the shape of its struts, wings and tendons, scoring each candidate with its own motor commands in hover and at up to 5~m/s. The resulting design measures 0.26~m between wing tips, weighs 36~g and hovers on 8.1~W of crank power. Its 90-degree wing stroke emerges from the tendons, the air and four continuously turning cranks, and the stiffness of its shoulder changes by a factor of three or more within a wingbeat. Between hover and 5~m/s the mean aerodynamic force turns by 49 degrees relative to the body, and crank power falls to 7.5~W. The robot is unstable without feedback, so a controller adjusts the cranks once per wingbeat. After training on random flights with pushes and with errors in wing and payload mass, it flew from hover to 5~m/s and back, recovered from pushes of 0.6~m/s and 3~rad/s, and completed 572 of 600 new random flights. All flights are simulated and use the true state, without sensor noise.
 \end{abstract}
 
 \IEEEpeerreviewmaketitle
