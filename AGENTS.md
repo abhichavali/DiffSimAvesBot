@@ -254,8 +254,8 @@ uv run python -m tests.golden check [--quick]      # behavior check (see below)
   (`opt/mini/vec.py fly`). It has only 9% spare lift, and a wing 10% off its modelled mass loses the 5 m/s flight.
 - `designs/hummer/free-mini4/` is the one to start new target-size work from (finding `2026-12-22-free-mini4-naturally-steady-at-5-mps`): string tendons
   (`slack_damping = false`), 36.1 g, up to 0.27 m, 27.7 Hz, 8.1 W, 56 mNm, 24% spare lift; 7.5 W at 5 m/s. It flies 0-5-0 m/s, side/up/down moves and 3x pushes
-  at 0, 3 and 5 m/s, and keeps 0.08 of each flap-rate correction in its trim (`keep`), which carries wings 10% off their mass.
-  1.5 g of extra payload sinks it out of 0-5-0. Its gain is the finite-difference LQR, tuned; gains learned from zero (`opt/mini/vec_learn.py`) take pushes with less
+  at 0, 3 and 5 m/s, and keeps 0.17 of each flap-rate correction in its trim (`keep`), which carries wings 20% too heavy and 2 g of extra payload
+  through 0-5-0 (2.5 g sinks it). Its gain is the finite-difference LQR, tuned on random flights of birds with weight errors (finding `2026-12-22-tuning-on-random-flights`); gains learned from zero (`opt/mini/vec_learn.py`) take pushes with less
   tilt but lose long maneuvers (finding `2026-12-22-learned-vs-finite-difference-gain`).
 - **Any change to the free bird or its physics invalidates its policy**: re-derive it
   (trim -> LQR -> distill -> verify, ~3 min on a laptop, or `opt/hover_gpu.py derive --trim` on a GPU) with the

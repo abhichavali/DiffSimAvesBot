@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw the RSS 2026 abstract's figures into paper/rss2026/figs/.
 
-    PYTHONPATH=src uv run python paper/rss2026/make_data.py       # once: simulate wingbeat.npz / flight.npz
+    PYTHONPATH=src uv run python paper/rss2026/make_data.py       # once: simulate wingbeat.npz / joint.npz / flight.npz
     PYTHONPATH=src uv run python paper/rss2026/make_figures.py [model] [wingbeat] [results]
 
 ``results`` also reads search.npz (every candidate of the opt/mini/vec_search.py runs that led to free-mini4) and learning.npz
@@ -171,7 +171,7 @@ def model():
     rgb, px = shot((body("L_part_1") + body("L_t4_disk")) / 2, 0.27 * kj * 0.85, 236, -16, 0.14)
     a1.imshow(rgb)
     a1.axis("off")
-    left = [("fixed strut", geom("L_part_2_rod_6")), ("mobile strut", geom("L_part_1_rod_4")),
+    left = [("coracoid", geom("L_part_2_rod_6")), ("humerus", geom("L_part_1_rod_4")),
             ("2 motor\ntendons", (site("L_part_1_motor_t4") + site("crank_disks_L_t4")) / 2),
             ("crank disk", geom("L_t1_disk_geom")), ("motor", geom("L_t1_pillar_geom"))]
     right = [("12 structural\ntendons", (site("L_part_2_t3") + site("L_part_1_t4")) / 2),
@@ -198,9 +198,9 @@ def model():
 def wingbeat():
     z = np.load(DATA / "wingbeat.npz")
     x, deg = z["t"] / z["period"], np.degrees
-    fig = plt.figure(figsize=(COL, 3.5)); gs = fig.add_gridspec(4, 1, height_ratios=[0.75, 1.15, 0.9, 1])
-    top = fig.add_subplot(gs[0]); ax = [fig.add_subplot(gs[1])]; ax += [fig.add_subplot(gs[i], sharex=ax[0]) for i in (2, 3)]
-    for a in ax[:2]:
+    fig = plt.figure(figsize=(COL, 4.05)); gs = fig.add_gridspec(5, 1, height_ratios=[0.8, 1.15, 0.85, 0.95, 0.85])
+    top = fig.add_subplot(gs[0]); ax = [fig.add_subplot(gs[1])]; ax += [fig.add_subplot(gs[i], sharex=ax[0]) for i in (2, 3, 4)]
+    for a in ax[:3]:
         a.tick_params(labelbottom=False)
     q, at = z["poses0"], np.arange(5) / 5
     bird_row(top, [q[int(i * len(q))] for i in at], 152, -10, [f"{i:.1f}" for i in at])
@@ -215,20 +215,24 @@ def wingbeat():
     ax[1].text(0.02, 0.9, f"weight {z['weight'] * 1e3:.0f} mN (dashed), mean lift {z['lift'].mean() * 1e3:.0f} mN",
                transform=ax[1].transAxes, ha="left", va="top", fontsize=6.2)
     ax[1].set_ylabel("lift (mN)"); ax[1].set_ylim(top=1.45e3 * z["lift"].max())
-    for i, (name, c, ls) in enumerate((("left 1", BLUE, "-"), ("left 2", ORANGE, "-"), ("right 1", SKY, "--"), ("right 2", RED, "--"))):
+    for i, (name, c, ls) in enumerate((("SUPRA left", BLUE, "-"), ("PECT left", ORANGE, "-"), ("right", SKY, "--"), ("right", RED, "--"))):
         ax[2].plot(x, np.abs(z["torque"][:, i]) * 1e3, color=c, ls=ls, lw=0.8, label=name)
     ax[2].set_ylabel("crank torque (mNm)")
-    ax[2].set_xlabel("time (wingbeats)")
     ax[2].set_ylim(0, 25 * math.ceil(np.abs(z["torque"]).max() * 1e3 * 1.3 / 25))
     ax[2].legend(ncol=4, loc="upper left", columnspacing=1.0, handlelength=1.6, borderaxespad=0.1)
-    ax[2].set_xlim(0, x[-1])
+    k = np.load(DATA / "joint.npz")["stiffness"]; k = np.tile(k, (3, 1))                 # the last wingbeat, repeated
+    for i, (name, c) in enumerate((("stroke", BLUE), ("deviation", GREEN), ("span", RED))):
+        ax[3].plot(np.arange(len(k)) * 3 / len(k), k[:, i], color=c, lw=0.8, label=name)
+    ax[3].axhline(0, color="k", lw=0.3); ax[3].set_ylim(-0.05, 0.52); ax[3].set_ylabel("stiffness\n(Nm/rad)"); ax[3].set_xlabel("time (wingbeats)")
+    ax[3].legend(ncol=3, loc="upper left", columnspacing=1.0, handlelength=1.6, borderaxespad=0.1)
+    ax[3].set_xlim(0, x[-1])
     tag(top, "a", 0.0, 0.8)
-    for a, s in zip(ax, "bcd"):
+    for a, s in zip(ax, "bcde"):
         a.text(0.985, 0.93, s, transform=a.transAxes, fontsize=7.5, fontweight="bold", va="top", ha="right")
     fig.align_ylabels(ax)
-    fig.subplots_adjust(left=0.135, right=0.98, bottom=0.09, top=0.995, hspace=0.16)
+    fig.subplots_adjust(left=0.15, right=0.98, bottom=0.08, top=0.995, hspace=0.16)
     b = ax[0].get_position()
-    top.set_position([0.04, b.y1 + 0.085, 0.95, 0.995 - b.y1 - 0.085])                       # room for the legend under the pictures
+    top.set_position([0.04, b.y1 + 0.075, 0.95, 0.995 - b.y1 - 0.075])                       # room for the legend under the pictures
     fig.savefig(FIGS / "fig_wingbeat.pdf")
     fig.savefig(FIGS / "fig_wingbeat.png", dpi=200)
 
@@ -260,7 +264,7 @@ def results():
 
     # (d) hover with pushes of three times the usual size
     z = np.load(DATA / "flight.npz")
-    for name, c, label in (("open", GREY, "open loop"), ("lqr", BLUE, "LQR, tuned"), ("learned", RED, "learned gain")):
+    for name, c, label in (("open", GREY, "open loop"), ("lqr", BLUE, "tuned LQR"), ("learned", RED, "learned gain")):
         ax[2].semilogy(z[f"{name}_t"] - z[f"{name}_t"][0], np.maximum(z[f"{name}_tilt"], 1e-3), color=c, lw=0.9, label=label)
     t = z["lqr_t"] - z["lqr_t"][0]
     for k in (30, 60, 90):

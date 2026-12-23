@@ -62,6 +62,9 @@ Mean cost (and survivors) of 32 random kicks with a speed change, 64 wingbeats, 
 - The gains, all gitignored: `opt/runs_vec/s6_mv*` (learned), `s6_mvt` (tuned), `s6_mix` (tuned mix).
 
 ## Status notes
+The "tuned finite-difference" gain here is free-mini4's of the morning of 2026-12-22. Since then the design carries one tuned on random flights (finding
+`2026-12-22-tuning-on-random-flights`).
+
 `vec.py fly`'s `mass` errors were wrong until this date: MuJoCo kept the old mass sums, so the bird's center of mass read about 4% of the distance flown too far
 away with 6% more payload, and the controller chased it (0 or 1 of 40 flights survived). `tune` uses one such flight, so free-mini4 and all gains here were tuned with it.
 The numbers above are from the fixed code. `vec_gpu.py` never had the error.
