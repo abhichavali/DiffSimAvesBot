@@ -42,9 +42,9 @@ def tag(ax, s, x=-0.02, y=1.04):
 
 
 # ---------------------------------------------------------------------------------------------- Fig. 1: the model
-def feathered():
+def feathered(outdoors=False):
     """(model, joint scale, wing geometry, wing tips at a qpos) of the free bird in its hummingbird skin, flying.add_visual_bird, on white: the wings have the
-    simulated outline. Needs the rufous meshes (flying.BIRD_ASSETS_DIR). Each motor is drawn as a can under its crank disk."""
+    simulated outline. Needs the rufous meshes (flying.BIRD_ASSETS_DIR). Each motor is drawn as a can under its crank disk. ``outdoors``: a sky and a checkered floor (for videos)."""
     import flying
     from morphology.compile import compile_file
     from morphology.tg_parser import load_morphology
@@ -70,11 +70,17 @@ def feathered():
     root = flying.ET.fromstring(flying.add_visual_bird(flying.shrink_pillar_visual(
         flying.to_airframe(compile_file(tg)), stub=0.022 * kj), body_scale=k, torso_pos=tuple(torso)))
     world = root.find("worldbody")
-    world.remove(next(g for g in world.findall("geom") if g.get("name") == "floor"))
-    next(t for t in root.find("asset").findall("texture") if t.get("type") == "skybox").set("builtin", "flat")
+    floor = next(g for g in world.findall("geom") if g.get("name") == "floor")
+    if outdoors:
+        E = flying.ET.SubElement; a = root.find("asset")
+        E(a, "texture", name="turf", type="2d", builtin="checker", rgb1="0.62 0.70 0.60", rgb2="0.55 0.63 0.54", width="512", height="512")
+        E(a, "material", name="turf", texture="turf", texrepeat="4 4", texuniform="true", specular="0", shininess="0")
+        floor.attrib.pop("rgba", None); floor.set("material", "turf"); floor.set("size", "60 60 0.1"); floor.set("pos", "0 0 -0.35")
+    else:
+        world.remove(floor)
     for t in root.find("asset").findall("texture"):
         if t.get("type") == "skybox":
-            t.set("rgb1", "1 1 1"); t.set("rgb2", "1 1 1")
+            t.set("builtin", "gradient" if outdoors else "flat"); t.set("rgb1", "0.93 0.96 1" if outdoors else "1 1 1"); t.set("rgb2", "0.60 0.76 0.93" if outdoors else "1 1 1")
     m = mujoco.MjModel.from_xml_string(flying.ET.tostring(root, encoding="unicode"))
     W, H = 2400, 1800
     m.vis.global_.offwidth, m.vis.global_.offheight = W, H

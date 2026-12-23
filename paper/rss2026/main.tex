@@ -168,7 +168,7 @@ The feedback $u_n$ is a gain $K$ times the stacked state $(x_n, x_{n-1}, u_{n-1}
 The 26 settings of the controller were then trained on whole flights with CMA-ES. They are the LQR weights, the share of a correction that is kept, the feedforward of commanded acceleration and the limits on position and speed errors. The cost adds the velocity, attitude and path errors and any crank torque above 60~mNm, and a lost flight costs more than any completed one. A first run used six short maneuvers. A second run started from its result and added 32 random flights, drawn anew in every generation. Each random flight has four legs at velocities of up to 5~m/s forward, 0.5~m/s sideways and 0.4~m/s up or down, and three pushes of up to 0.6~m/s and 3~rad/s. The wings of each bird are up to 15\% and its payload up to 7\% off the modeled mass. After 48 generations of 32 candidates, about 58,000 flights, the bird keeps 17\% of each correction of its flapping rate. This share had been set to 8\% by hand.
 
 \begin{table}[t]
-  \caption{Controllers of the target-scale design. Passed: 16 fixed tests (7 maneuvers, and pushes of 1 to 3 times 0.2~m/s and 1~rad/s at 0, 3 and 5~m/s). Survived: random flights that were not used in training, on the bird as modeled, with the wings 10\% heavier or lighter, and with the payload 6\% heavier or lighter. Attitude error: largest value after the largest pushes.}
+  \caption{Controllers of the target-scale design: the LQR, the learned gain and the mean of the two (half), untuned, tuned on six maneuvers, or tuned on random flights as well. Passed: 16 fixed tests (7 maneuvers, and pushes of 1 to 3 times 0.2~m/s and 1~rad/s at 0, 3 and 5~m/s). Survived: random flights that were not used in training, on the bird as modeled, with the wings 10\% heavier or lighter, and with the payload 6\% heavier or lighter. Attitude error: largest value after the largest pushes.}
   \label{tab:gains}
   \centering
   \footnotesize
@@ -179,19 +179,20 @@ The 26 settings of the controller were then trained on whole flights with CMA-ES
     \cmidrule(lr){3-5}
          &        & as modeled & wings & payload & at 0 / 3 / 5~m/s \\
     \midrule
-         & of 16  & of 80 & of 40 & of 40 & \\
-    LQR                     & 12 & 17 & 8  & 0  & 12 / lost / 21 \\
-    LQR, 6 maneuvers        & 16 & 71 & 33 & 29 & 13 / 24 / 18 \\
-    LQR, random flights     & 16 & 80 & 38 & 36 & 10 / 25 / 19 \\
-    Learned, 6 maneuvers    & 12 & 31 & 0  & 4  & 7 / 22 / 10 \\
-    Half of each, 6 man.    & 16 & 76 & 25 & 19 & 7 / 17 / 14 \\
+         & of 16  & of 200 & of 200 & of 200 & \\
+    LQR                & 12 & 36  & 28  & 17  & 12 / lost / 21 \\
+    LQR, maneuvers     & 16 & 179 & 161 & 142 & 13 / 24 / 18 \\
+    LQR, random        & 16 & 200 & 192 & 180 & 10 / 25 / 19 \\
+    Learned, maneuvers & 12 & 69  & 0   & 33  & 7 / 22 / 10 \\
+    Half, maneuvers    & 16 & 190 & 109 & 116 & 7 / 17 / 14 \\
+    Half, random       & 15 & 199 & 190 & 155 & 9 / 16 / 12 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-Training on random flights lowered the losses on new random flights from 27 to 6 of 160 (Table~\ref{tab:gains}). The bird follows its path less closely in return: the largest path error on the flight to 5~m/s and back rose from 0.67 to 0.93~m. With the final gain every motion of the identified map decays. Position errors decay slowest, by less than 1\% per wingbeat.
+Training on random flights lowered the losses on new random flights from 118 to 28 of 600 (Table~\ref{tab:gains}). The bird follows its path less closely in return: the largest path error on the flight to 5~m/s and back rose from 0.67 to 0.93~m. With the final gain every motion of the identified map decays. Position errors decay slowest, by less than 1\% per wingbeat.
 
-The gain $K$ can also be learned directly through the simulated flight, without the identified map. Reverse-mode differentiation cannot trace the constraint solver loop in MJX, and with the solver truncated to one iteration training diverged beyond one wingbeat, as reported for long differentiable rollouts~\cite{metz2021gradients,suh2022differentiable}. Forward mode works with the full solver, with one tangent for each entry of $K$. On the final 0.70~m design, 190 Adam steps from $K=0$ brought the LQR's own cost to 2.21 on 32 validation flights, against 2.71 for the LQR. At target scale the gradients came from central differences of CPU flights, and left-right symmetry leaves 136 free entries of $K$. After 130 steps the learned gain had a third of the LQR's cost in hover (1.3 against 4.0) and the same cost at 5~m/s (Fig.~\ref{fig:results}c). It tilts less after the largest pushes (Fig.~\ref{fig:results}d), but it is soft on position and lost most random flights, because a training loss over 2 to 48 wingbeats does not show a slow drift. The mean of the learned gain and the LQR, tuned on the six maneuvers, passed all fixed tests with less tilt than the LQR, but it tolerates errors in weight less well.
+The gain $K$ can also be learned directly through the simulated flight, without the identified map. Reverse-mode differentiation cannot trace the constraint solver loop in MJX, and with the solver truncated to one iteration training diverged beyond one wingbeat, as reported for long differentiable rollouts~\cite{metz2021gradients,suh2022differentiable}. Forward mode works with the full solver, with one tangent for each entry of $K$. On the final 0.70~m design, 190 Adam steps from $K=0$ brought the LQR's own cost to 2.21 on 32 validation flights, against 2.71 for the LQR. At target scale the gradients came from central differences of CPU flights, and left-right symmetry leaves 136 free entries of $K$. After 130 steps the learned gain had a third of the LQR's cost in hover (1.3 against 4.0) and the same cost at 5~m/s (Fig.~\ref{fig:results}c). It tilts less after the largest pushes (Fig.~\ref{fig:results}d), but it is soft on position and lost most random flights, because a training loss over 2 to 48 wingbeats does not show a slow drift. The mean of the learned gain and the LQR tilted less than the LQR after every large push. Trained on random flights for 40 generations (the LQR had 48), it lost 56 of the 600 new flights, twice as many as the LQR, mostly with errors in the payload, and it failed the fixed test with maneuvers at 5~m/s. We therefore fly the LQR.
 
 Under the LQR trained on random flights the bird flew from hover to 5~m/s and back at 1.5~m/s$^2$ (Fig.~\ref{fig:results}e): 9.9~s and 29~m, with an attitude error below $8^\circ$ and a peak crank torque of 60~mNm. Crank power was 8.1~W in hover, 7.5~W at 5~m/s and never above 8.3~W. The flapping rate stayed between 23.9 and 27.9~Hz. The bird also flew 0.7~m/s sideways and 0.6~m/s up and down in hover, 0.5~m/s in the same directions at 3 and 5~m/s, and a climbing turn between 2 and 4~m/s, where the command has all three velocity components. The largest path error in these flights was 1.8~m, in the maneuvers at 5~m/s. The flight to 5~m/s and back also succeeded with wings 20\% heavier and with 2~g of extra payload, where the path error reached 2.9 and 2.5~m. With 2.5~g it passed 3~m, which we count as a lost flight. This is far from the 30~g payload planned for the robot.
 

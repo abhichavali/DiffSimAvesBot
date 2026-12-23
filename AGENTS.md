@@ -125,7 +125,8 @@ uv run python -m tests.golden check [--quick]      # behavior check (see below)
 - **Viewers** (`src/view_fixed_frequency.py`, `src/view_eagle.py`, `src/view_free_hover.py`) need `mjpython` on
   macOS; see Gotchas for the command. Headless alternatives:
   `view_eagle.py --gif out/eagle.gif`, `src/demos/render_*.py`.
-- **Renders**: `src/demos/render_*.py --self-check`. The free-flight clips
+- **Renders**: `src/demos/render_*.py --self-check`. `render_free_bird.py` films free-mini4 under its own controller, feathered (hover, 0-5-0 m/s, pushes, a look at the
+  tensegrity shoulder in slow motion; `out/free_bird/*.mp4`). The free-flight clips
   (`render_configs`, `render_flight_phases`, `render_stroke_plane`) apply no assist
   forces and do not run the hover policy yet, so the bird falls (Known bugs). The `render_antiphase` and `render_bilateral_control` self-checks and
   `render_configs --config collision|ceiling --dry-run` already fail their asserts;
