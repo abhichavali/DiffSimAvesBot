@@ -366,7 +366,7 @@ BIRD_ASSETS_DIR = os.environ.get("BIRD_ASSETS_DIR") or (
 
 # ── skin TUNABLES (start = the TP values; retune for this rig from stills) ──
 BODY_SCALE = 0.0058          # body/head/tail base mesh scale
-BODY_WIDEN = 1.55            # extra lateral scale on the BODY so it wraps the struts
+BODY_WIDEN = 1.55            # extra lateral scale on the BODY so it wraps the struts; fades to 1 at the neck (_widened_body)
 BODY_ALPHA = 0.20            # torso opacity (lower = more see-through to the joint)
 TORSO_POS = (0.05, 0.0, 0.255)
 TORSO_QUAT = (0.69412, 0.69412, 0.13492, -0.13492)
@@ -438,6 +438,25 @@ def _feathered_wing(root: ET.Element, wing_geom: ET.Element, assets_dir: str) ->
     return obj, _feather_texture(assets_dir)
 
 
+def _widened_body(assets_dir: str) -> Path:
+    """The rufous body mesh, BODY_WIDEN times wider (its z axis) away from the head and unchanged where it meets the head, so the neck has no gap."""
+    from scipy.spatial import cKDTree
+
+    src, head = Path(assets_dir) / "rufous_body.obj", Path(assets_dir) / "rufous_head.obj"
+    obj = SKIN_CACHE / f"body_{zlib.crc32(f'{src} {src.stat().st_mtime_ns} {BODY_WIDEN}'.encode()):08x}.obj"
+    if obj.exists():
+        return obj
+    lines = src.read_text().splitlines()
+    verts = lambda ls: np.array([ln.split()[1:4] for ln in ls if ln.startswith("v ")], float)
+    v = verts(lines)
+    far = np.clip(cKDTree(verts(head.read_text().splitlines())).query(v)[0] / (0.35 * np.ptp(v[:, 2])), 0, 1)
+    v[:, 2] *= 1 + (BODY_WIDEN - 1) * far ** 2 * (3 - 2 * far)
+    new = iter(v)
+    SKIN_CACHE.mkdir(exist_ok=True)
+    obj.write_text("\n".join("v {:.6g} {:.6g} {:.6g}".format(*next(new)) if ln.startswith("v ") else ln for ln in lines) + "\n")
+    return obj
+
+
 def add_visual_bird(xml: str, *, assets_dir: str | None = BIRD_ASSETS_DIR, body_scale: float = 1.0,
                     torso_pos=None) -> str:
     """Layer the rufous-hummingbird skin over the flying rig.
@@ -456,16 +475,15 @@ def add_visual_bird(xml: str, *, assets_dir: str | None = BIRD_ASSETS_DIR, body_
     root = ET.fromstring(xml)
     asset = root.find("asset")
     k = BODY_SCALE * body_scale                        # body_scale / torso_pos: fit the torso to a smaller bird
-    s_body = f"{k} {k} {k * BODY_WIDEN}"
-    s_ht = f"{k} {k} {k}"
+    scale = f"{k} {k} {k}"
     ET.SubElement(asset, "texture", name="rufous_tex", type="2d",
                   file=f"{assets_dir}/rufous_diffuse.png")
-    for name, fname, scale in (
-        ("bird_body", "rufous_body.obj", s_body),
-        ("bird_head", "rufous_head.obj", s_ht),
-        ("bird_tail", "rufous_tail.obj", s_ht),
+    for name, file in (
+        ("bird_body", _widened_body(assets_dir)),
+        ("bird_head", f"{assets_dir}/rufous_head.obj"),
+        ("bird_tail", f"{assets_dir}/rufous_tail.obj"),
     ):
-        ET.SubElement(asset, "mesh", name=name, file=f"{assets_dir}/{fname}", scale=scale)
+        ET.SubElement(asset, "mesh", name=name, file=str(file), scale=scale)
     ET.SubElement(asset, "material", name="bird_body_mat", texture="rufous_tex",
                   rgba=f"1 1 1 {BODY_ALPHA}", specular="0.2", shininess="0.3")
     ET.SubElement(asset, "material", name="bird_mat", texture="rufous_tex",

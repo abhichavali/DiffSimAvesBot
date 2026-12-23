@@ -83,7 +83,7 @@ context (any agent that can spawn subagents can use its prompt).
 | `tests/`, `tests/golden/` | pytest suite; golden behavior harness | `tests/golden/harness.py` docstring |
 | `docs/` | `findings/` (dated findings, decisions, negative results); `flight_demos.org` (free airframe, free-flight status and findings, renders); `history/` (frozen campaign logs, pre-2026-09 numbers) | |
 | `assets/wing.stl` | the wing mesh the aero strips are measured from | |
-| `paper/rss2026/` | RSS 2026 long abstract (sections III-B, III-C, IV, V): `main.tex`, `references.bib`, figures | `make_data.py` (CPU sims -> `figs/data/`; env `DESIGN`, default `designs/hummer/free-mini4`), `make_figures.py` (also reads `figs/data/{search,learning}.npz`, packed from `opt/runs_vec` logs; its `model` figure draws the hummingbird skin and needs the rufous meshes, `flying.BIRD_ASSETS_DIR`), then `pdflatex` + `bibtex` |
+| `paper/rss2026/` | RSS 2026 long abstract (sections III-B, III-C, IV, V): `main.tex`, `references.bib`, figures | `make_data.py` (CPU sims -> `figs/data/`; env `DESIGN`, default `designs/hummer/free-mini4`), `make_figures.py` (also reads `figs/data/{search,learning}.npz`, packed from `opt/runs_vec` logs; every figure shows the free-flying bird in its hummingbird skin, never the bench rig, and needs the rufous meshes, `flying.BIRD_ASSETS_DIR`), then `pdflatex` + `bibtex` |
 
 Names that mislead:
 

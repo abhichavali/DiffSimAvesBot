@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw the RSS 2026 abstract's figures into paper/rss2026/figs/.
 
-    PYTHONPATH=src uv run python paper/rss2026/make_data.py       # once: simulate bench.npz / flight.npz
+    PYTHONPATH=src uv run python paper/rss2026/make_data.py       # once: simulate wingbeat.npz / flight.npz
     PYTHONPATH=src uv run python paper/rss2026/make_figures.py [model] [wingbeat] [results]
 
 ``results`` also reads search.npz (every candidate of the opt/mini/vec_search.py runs that led to free-mini4) and learning.npz
@@ -17,6 +17,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import mujoco
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,12 +42,9 @@ def tag(ax, s, x=-0.02, y=1.04):
 
 
 # ---------------------------------------------------------------------------------------------- Fig. 1: the model
-def model():
-    """Offscreen MuJoCo render of the free bird at the widest pose of its tethered hover wingbeat (bench.npz
-    ``poses``), on white: the whole bird, and the left shoulder seen through the body. The hummingbird skin is
-    flying.add_visual_bird (torso see-through, the simulated wing outline feathered); it needs the rufous meshes
-    (flying.BIRD_ASSETS_DIR). Each bench post is drawn as a short motor can under its crank disk."""
-    import mujoco
+def feathered():
+    """(model, joint scale, wing geometry, wing tips at a qpos) of the free bird in its hummingbird skin, flying.add_visual_bird, on white: the wings have the
+    simulated outline. Needs the rufous meshes (flying.BIRD_ASSETS_DIR). Each motor is drawn as a can under its crank disk."""
     import flying
     from morphology.compile import compile_file
     from morphology.tg_parser import load_morphology
@@ -93,13 +91,10 @@ def model():
         return [d.xpos[m.body(f"{s}_wing").id] + d.xmat[m.body(f"{s}_wing").id].reshape(3, 3)[:, 2]
                 * (wg.root_offset + wg.length) for s in "LR"]
 
-    span = lambda q: np.linalg.norm(np.subtract(*tips(q)))
-    tips = tips(max(np.load(DATA / "bench.npz")["poses"], key=span))   # the widest pose of the wingbeat
-    mujoco.mj_forward(m, d)
-    body_mat = m.material("bird_body_mat").id
-
     def shot(lookat, dist, az, el, alpha):
-        m.mat_rgba[body_mat, 3] = alpha
+        """The bird as posed in d: the image, and the pixel of a point."""
+        mujoco.mj_forward(m, d)
+        m.mat_rgba[m.material("bird_body_mat").id, 3] = alpha
         with mujoco.Renderer(m, H, W) as r:
             cam = mujoco.MjvCamera()
             cam.lookat[:] = lookat
@@ -118,6 +113,27 @@ def model():
             q = np.asarray(p) - pos
             return W / 2 + f * (q @ right) / (q @ fwd), H / 2 - f * (q @ up) / (q @ fwd)
         return rgb, px
+    return m, d, kj, wg, tips, shot
+
+
+def bird_row(ax, poses, az, el, labels, gap=0.02):
+    """The feathered bird at each qpos in ``poses``, side by side at one scale and height (aligned at the center of mass), each above its label."""
+    m, d, *_, tips, shot = feathered(); cuts, x = [], 0
+    for q in poses:
+        tips(q); mujoco.mj_forward(m, d)
+        rgb, _ = shot(d.subtree_com[0].copy(), 0.36, az, el, 1.0); xs = np.nonzero((rgb < 250).any((0, 2)))[0]; cuts.append(rgb[:, xs.min():xs.max() + 1])
+    ys = np.nonzero(np.any([(c < 250).any((1, 2)) for c in cuts], 0))[0]; h = np.ptp(ys) + 1
+    pad = np.full((h, int(gap * sum(c.shape[1] for c in cuts)), 3), 255, np.uint8); row = []
+    for c, s in zip(cuts, labels):
+        ax.text(x + c.shape[1] / 2, h * 1.03, s, ha="center", va="top", fontsize=6.2); x += c.shape[1] + pad.shape[1]; row += [c[ys.min():ys.max() + 1], pad]
+    ax.imshow(np.concatenate(row[:-1], 1), interpolation="antialiased"); ax.set_ylim(h * 1.03, 0); ax.axis("off")
+
+
+def model():
+    """The feathered bird at the widest pose of its hover wingbeat, and the left shoulder seen through the body."""
+    m, d, kj, wg, tips, shot = feathered()
+    span = lambda q: np.linalg.norm(np.subtract(*tips(q)))
+    tips = tips(max(np.load(DATA / "wingbeat.npz")["poses0"], key=span)); mujoco.mj_forward(m, d)
 
     def crop(ax, rgb, pad=40):
         ys, xs = np.nonzero((rgb < 250).any(2))
@@ -132,7 +148,7 @@ def model():
     axis = lambda n, k: d.xmat[m.body(n).id].reshape(3, 3)[:, k]
     com = d.subtree_com[0]
     fig, (a0, a1) = plt.subplots(1, 2, figsize=(COL, 1.45), gridspec_kw={"width_ratios": [1, 0.92]})
-    rgb, px = shot(com, 0.95 * np.linalg.norm(tips[0] - tips[1]) / 0.70, 152, -15, 0.30)
+    rgb, px = shot(com, 0.95 * np.linalg.norm(tips[0] - tips[1]) / 0.70, 152, -15, 1.0)
     crop(a0, rgb)
     (x0, y0), (x1, y1) = px(tips[0]), px(tips[1])
     lift = 190 if kj == 1 else 330                       # the small bird: its head is taller relative to the span
@@ -178,17 +194,22 @@ def model():
           f"{np.round(wg.chords * 1e3)} mm, tip to tip {np.linalg.norm(tips[0] - tips[1]):.3f} m in this pose")
 
 
-# ----------------------------------------------------------------------------- Fig. 2: the tethered wingbeat at trim
+# --------------------------------------------------------------------- Fig. 2: the wingbeat in free hovering flight
 def wingbeat():
-    z = np.load(DATA / "bench.npz")
+    z = np.load(DATA / "wingbeat.npz")
     x, deg = z["t"] / z["period"], np.degrees
-    fig, ax = plt.subplots(3, 1, figsize=(COL, 2.75), sharex=True, gridspec_kw={"height_ratios": [1.15, 0.9, 1]})
+    fig = plt.figure(figsize=(COL, 3.5)); gs = fig.add_gridspec(4, 1, height_ratios=[0.75, 1.15, 0.9, 1])
+    top = fig.add_subplot(gs[0]); ax = [fig.add_subplot(gs[1])]; ax += [fig.add_subplot(gs[i], sharex=ax[0]) for i in (2, 3)]
+    for a in ax[:2]:
+        a.tick_params(labelbottom=False)
+    q, at = z["poses0"], np.arange(5) / 5
+    bird_row(top, [q[int(i * len(q))] for i in at], 152, -10, [f"{i:.1f}" for i in at])
     ax[0].plot(x, deg(z["stroke"][:, 0]), color=BLUE, label=r"stroke $\phi$")
     ax[0].plot(x, deg(z["pitch"][:, 0]), color=RED, label=r"pitch $\psi$ (passive)")
     ax[0].plot(x, deg(z["deviation"][:, 0]), color=GREEN, label=r"deviation $\theta$")
     ax[0].axhline(0, color="k", lw=0.3)
     ax[0].set_ylabel("left wing (deg)")
-    ax[0].legend(ncol=3, loc="upper center", bbox_to_anchor=(0.5, 1.3), columnspacing=1.0, handlelength=1.4)
+    ax[0].legend(ncol=3, loc="upper center", bbox_to_anchor=(0.5, 1.33), columnspacing=1.0, handlelength=1.4)
     ax[1].plot(x, z["lift"] * 1e3, color=BLUE)
     ax[1].axhline(z["weight"] * 1e3, color="k", lw=0.5, ls="--")
     ax[1].text(0.02, 0.9, f"weight {z['weight'] * 1e3:.0f} mN (dashed), mean lift {z['lift'].mean() * 1e3:.0f} mN",
@@ -201,19 +222,24 @@ def wingbeat():
     ax[2].set_ylim(0, 25 * math.ceil(np.abs(z["torque"]).max() * 1e3 * 1.3 / 25))
     ax[2].legend(ncol=4, loc="upper left", columnspacing=1.0, handlelength=1.6, borderaxespad=0.1)
     ax[2].set_xlim(0, x[-1])
-    for a, s in zip(ax, "abc"):
+    tag(top, "a", 0.0, 0.8)
+    for a, s in zip(ax, "bcd"):
         a.text(0.985, 0.93, s, transform=a.transAxes, fontsize=7.5, fontweight="bold", va="top", ha="right")
     fig.align_ylabels(ax)
-    fig.subplots_adjust(left=0.135, right=0.99, bottom=0.115, top=0.93, hspace=0.16)
+    fig.subplots_adjust(left=0.135, right=0.98, bottom=0.09, top=0.995, hspace=0.16)
+    b = ax[0].get_position()
+    top.set_position([0.04, b.y1 + 0.085, 0.95, 0.995 - b.y1 - 0.085])                       # room for the legend under the pictures
     fig.savefig(FIGS / "fig_wingbeat.pdf")
     fig.savefig(FIGS / "fig_wingbeat.png", dpi=200)
 
 
 # ------------------------------------------------------------------- Fig. 3: shape search, gain learning and flight
 def results():
-    fig, ax = plt.subplots(1, 4, figsize=(FULL, 1.75))
+    fig = plt.figure(figsize=(FULL, 2.75)); gs = fig.add_gridspec(2, 4, height_ratios=[0.95, 1.4]); ax = [fig.add_subplot(gs[1, i]) for i in range(4)]
+    z, top, v = np.load(DATA / "wingbeat.npz"), fig.add_subplot(gs[0, :]), range(6)          # the flying bird at each speed, wings a fifth into the wingbeat
+    bird_row(top, [z[f"poses{i}"][len(z[f"poses{i}"]) // 5] for i in v], 110, -8, [f"{i} m/s" for i in v])
 
-    # (a) the shape search: every candidate that trims in hover, at 2.5 and at 5 m/s
+    # (b) the shape search: every candidate that trims in hover, at 2.5 and at 5 m/s
     z = np.load(DATA / "search.npz"); ok = z["ok"]; g, wn = z["gen"][ok], (z["P0"] / z["W"])[ok]
     sc = ax[0].scatter(g, wn, c=z["peak5"][ok] * 1.0, s=1.2, cmap="viridis_r", vmin=40, vmax=80, linewidths=0, rasterized=True)
     first = np.flatnonzero(np.diff(z["stage"], prepend=-1))
@@ -224,7 +250,7 @@ def results():
     cax.set_title("peak torque, 5 m/s (mNm)", fontsize=6.2, pad=2); cb.outline.set_linewidth(0.4); cax.tick_params(width=0.4, length=1.5, labelsize=6, pad=1)
     ax[0].set_xlabel("generation"); ax[0].set_ylabel("hover power / weight (W/N)")
 
-    # (b) the gain learned from zero through the simulated flight
+    # (c) the gain learned from zero through the simulated flight
     z = np.load(DATA / "learning.npz")
     for v, c, name in ((0, BLUE, "hover"), (5, RED, "5 m/s")):
         ax[1].semilogy(z[f"it{v}"], z[f"cost{v}"], "o-", color=c, ms=1.8, lw=0.8, label=name)
@@ -232,7 +258,7 @@ def results():
     ax[1].text(2, z["lqr5"] * 0.8, "LQR (dashed)", va="top", fontsize=6.2)
     ax[1].set_xlabel("Adam step"); ax[1].set_ylabel("validation cost (32 flights)"); ax[1].legend(loc="upper right", bbox_to_anchor=(1.05, 1))
 
-    # (c) hover with pushes of three times the usual size
+    # (d) hover with pushes of three times the usual size
     z = np.load(DATA / "flight.npz")
     for name, c, label in (("open", GREY, "open loop"), ("lqr", BLUE, "LQR, tuned"), ("learned", RED, "learned gain")):
         ax[2].semilogy(z[f"{name}_t"] - z[f"{name}_t"][0], np.maximum(z[f"{name}_tilt"], 1e-3), color=c, lw=0.9, label=label)
@@ -242,7 +268,7 @@ def results():
     ax[2].set_ylim(0.05, 100); ax[2].set_xlim(0, t[-1]); ax[2].set_xlabel("time (s)"); ax[2].set_ylabel("attitude error (deg)")
     ax[2].legend(loc="upper right", handlelength=1.3, borderaxespad=0.1, labelspacing=0.25, frameon=True, facecolor="w", framealpha=0.9, edgecolor="none")
 
-    # (d) hover -> 5 m/s -> hover
+    # (e) hover -> 5 m/s -> hover
     t = z["fly5_t"] - z["fly5_t"][0]
     ax[3].plot(t, z["fly5_cmd"][:, 0], color="k", lw=0.5, ls="--", label="commanded"); ax[3].plot(t, z["fly5_vel"][:, 0], color=BLUE, label="flown")
     ax[3].set_xlabel("time (s)"); ax[3].set_ylabel("forward speed (m/s)"); ax[3].set_ylim(-0.1, 8.4); ax[3].set_xlim(0, t[-1])
@@ -250,9 +276,10 @@ def results():
     ax2.set_ylabel("crank power (W)", color=RED); ax2.tick_params(axis="y", colors=RED); ax2.set_ylim(0, 12.6); ax2.set_yticks([0, 4, 8])
     h, h2 = ax[3].get_legend_handles_labels(), ax2.get_legend_handles_labels()
     ax[3].legend(h[0] + h2[0], h[1] + h2[1], loc="upper left", ncol=2, columnspacing=0.8, handlelength=1.4, borderaxespad=0.1, labelspacing=0.2)
-    for a, s in zip(ax, "abcd"):
+    for a, s in zip(ax, "bcde"):
         tag(a, s, -0.2, 1.0)
-    fig.subplots_adjust(left=0.05, right=0.955, bottom=0.2, top=0.93, wspace=0.4)
+    fig.subplots_adjust(left=0.05, right=0.955, bottom=0.125, top=0.99, wspace=0.4, hspace=0.3)
+    tag(top, "a", 0.0, 0.85)
     fig.savefig(FIGS / "fig_results.pdf")
     fig.savefig(FIGS / "fig_results.png", dpi=200)
 
